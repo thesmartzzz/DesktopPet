@@ -1,0 +1,103 @@
+{
+  "Version": 3,
+  "Meta": {
+    "Duration": 2.8,
+    "Fps": 30.0,
+    "Loop": false,
+    "AreBeziersRestricted": true,
+    "CurveCount": 5,
+    "TotalSegmentCount": 15,
+    "TotalPointCount": 20,
+    "UserDataCount": 0,
+    "TotalUserDataSize": 0,
+    "FadeInTime": 0.4,
+    "FadeOutTime": 0.4
+  },
+  "Curves": [
+    {
+      "Target": "Parameter",
+      "Id": "ParamYawn",
+      "Segments": [
+        0,
+        0,
+        0,
+        0.8,
+        1,
+        0,
+        2.0,
+        1,
+        0,
+        2.8,
+        0
+      ]
+    },
+    {
+      "Target": "Parameter",
+      "Id": "ParamMouthOpenY",
+      "Segments": [
+        0,
+        0,
+        0,
+        0.8,
+        1,
+        0,
+        2.0,
+        1,
+        0,
+        2.8,
+        0
+      ]
+    },
+    {
+      "Target": "Parameter",
+      "Id": "ParamEyeLOpen",
+      "Segments": [
+        0,
+        1,
+        0,
+        0.7,
+        0.15,
+        0,
+        2.1,
+        0.15,
+        0,
+        2.8,
+        1
+      ]
+    },
+    {
+      "Target": "Parameter",
+      "Id": "ParamEyeROpen",
+      "Segments": [
+        0,
+        1,
+        0,
+        0.7,
+        0.15,
+        0,
+        2.1,
+        0.15,
+        0,
+        2.8,
+        1
+      ]
+    },
+    {
+      "Target": "Parameter",
+      "Id": "ParamBodyAngleY",
+      "Segments": [
+        0,
+        0,
+        0,
+        1.0,
+        -7,
+        0,
+        2.0,
+        -7,
+        0,
+        2.8,
+        0
+      ]
+    }
+  ]
+}

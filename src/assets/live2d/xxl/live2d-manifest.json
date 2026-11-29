@@ -1,0 +1,49 @@
+{
+  "model": "XXL.model3.json",
+  "parameters": {
+    "eyeX": "ParamEyeBallX",
+    "eyeY": "ParamEyeBallY",
+    "angleX": "ParamAngleX",
+    "angleY": "ParamAngleY",
+    "angleZ": "ParamAngleZ",
+    "bodyAngleX": "ParamBodyAngleX",
+    "breath": "ParamBreath",
+    "mouthOpen": "ParamMouthOpenY",
+    "mouthForm": "ParamMouthForm",
+    "eyeLOpen": "ParamEyeLOpen",
+    "eyeROpen": "ParamEyeROpen",
+    "bodyDirection": "ParamBodyDirection",
+    "headphone": "ParamAccessoryHeadphone",
+    "laptop": "ParamAccessoryLaptop",
+    "dragStruggle": "ParamDragStruggle",
+    "peekOffset": "ParamPeekOffset",
+    "typingSpeed": "ParamTypingSpeed",
+    "musicSway": "ParamMusicSway",
+    "yawn": "ParamYawn"
+  },
+  "expressions": {
+    "default": "default_curiosity",
+    "happy": "happy",
+    "sleepy": "sleepy",
+    "startled": "startled",
+    "typing": "focused_typing",
+    "dragging": "drag_struggle"
+  },
+  "motions": {
+    "idle": ["idle_01"],
+    "observe": ["observe_01"],
+    "peekLeft": ["peek_left"],
+    "peekRight": ["peek_right"],
+    "music": ["music_01"],
+    "yawn": ["yawn_01"],
+    "dragLoop": ["drag_struggle_loop"],
+    "dragRelease": ["drag_release"],
+    "typingLoop": ["typing_loop"],
+    "typingEnd": ["typing_end"]
+  },
+  "accessories": {
+    "glasses": { "defaultVisible": true },
+    "headphone": { "defaultVisible": false },
+    "laptop": { "defaultVisible": false }
+  }
+}

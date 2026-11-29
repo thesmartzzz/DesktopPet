@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "out/preload",
+    "lib": ["ES2022", "DOM"],
+    "types": ["node"],
+    "module": "ESNext"
+  },
+  "include": ["src/preload/**/*.ts", "src/shared/**/*.ts"]
+}

@@ -1,0 +1,94 @@
+{
+  "Version": 3,
+  "Meta": {
+    "Duration": 1.0,
+    "Fps": 30.0,
+    "Loop": true,
+    "AreBeziersRestricted": true,
+    "CurveCount": 5,
+    "TotalSegmentCount": 12,
+    "TotalPointCount": 17,
+    "UserDataCount": 0,
+    "TotalUserDataSize": 0,
+    "FadeInTime": 0.1,
+    "FadeOutTime": 0.15
+  },
+  "Curves": [
+    {
+      "Target": "Parameter",
+      "Id": "ParamDragStruggle",
+      "Segments": [
+        0,
+        0.4,
+        0,
+        0.25,
+        1,
+        0,
+        0.5,
+        0.4,
+        0,
+        0.75,
+        1,
+        0,
+        1.0,
+        0.4
+      ]
+    },
+    {
+      "Target": "Parameter",
+      "Id": "ParamArmL",
+      "Segments": [
+        0,
+        -0.6,
+        0,
+        0.5,
+        0.6,
+        0,
+        1.0,
+        -0.6
+      ]
+    },
+    {
+      "Target": "Parameter",
+      "Id": "ParamArmR",
+      "Segments": [
+        0,
+        0.6,
+        0,
+        0.5,
+        -0.6,
+        0,
+        1.0,
+        0.6
+      ]
+    },
+    {
+      "Target": "Parameter",
+      "Id": "ParamLegL",
+      "Segments": [
+        0,
+        -0.8,
+        0,
+        0.5,
+        0.8,
+        0,
+        1.0,
+        -0.8
+      ]
+    },
+    {
+      "Target": "Parameter",
+      "Id": "ParamLegR",
+      "Segments": [
+        0,
+        0.8,
+        0,
+        0.5,
+        -0.8,
+        0,
+        1.0,
+        0.8
+      ]
+    }
+  ]
+}

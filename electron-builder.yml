@@ -1,0 +1,42 @@
+appId: com.xxl.desktoppet
+productName: XXL Desktop Pet
+artifactName: ${productName}-${version}-${arch}.${ext}
+asar: true
+compression: maximum
+forceCodeSigning: false
+directories:
+  output: dist
+  buildResources: build
+
+files:
+  - out/**/*
+  - package.json
+
+win:
+  target:
+    - target: portable
+      arch:
+        - x64
+  icon: build/icon.ico
+  sign: false
+  verifyUpdateCodeSignature: false
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: XXL Desktop Pet
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  installerHeader: build/icon-256.png
+  installerSidebar: build/icon-512.png
+  uninstallerSidebar: build/icon-512.png
+  license: LICENSE.txt
+  warningsAsErrors: false
+
+portable:
+  artifactName: ${productName}-${version}-${arch}-Portable.${ext}

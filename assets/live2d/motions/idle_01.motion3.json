@@ -1,0 +1,86 @@
+{
+  "Version": 3,
+  "Meta": {
+    "Duration": 4.0,
+    "Fps": 30.0,
+    "Loop": true,
+    "AreBeziersRestricted": true,
+    "CurveCount": 4,
+    "TotalSegmentCount": 12,
+    "TotalPointCount": 16,
+    "UserDataCount": 0,
+    "TotalUserDataSize": 0,
+    "FadeInTime": 0.4,
+    "FadeOutTime": 0.4
+  },
+  "Curves": [
+    {
+      "Target": "Parameter",
+      "Id": "ParamBreath",
+      "Segments": [
+        0,
+        0.0,
+        0,
+        2,
+        1.0,
+        0,
+        4,
+        0.0
+      ]
+    },
+    {
+      "Target": "Parameter",
+      "Id": "ParamLegL",
+      "Segments": [
+        0,
+        -0.25,
+        0,
+        1,
+        0.25,
+        0,
+        2,
+        -0.25,
+        0,
+        3,
+        0.25,
+        0,
+        4,
+        -0.25
+      ]
+    },
+    {
+      "Target": "Parameter",
+      "Id": "ParamLegR",
+      "Segments": [
+        0,
+        0.18,
+        0,
+        1,
+        -0.18,
+        0,
+        2,
+        0.18,
+        0,
+        3,
+        -0.18,
+        0,
+        4,
+        0.18
+      ]
+    },
+    {
+      "Target": "Parameter",
+      "Id": "ParamAngleZ",
+      "Segments": [
+        0,
+        -1.5,
+        0,
+        2,
+        1.5,
+        0,
+        4,
+        -1.5
+      ]
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "Version": 3,
+  "Meta": {
+    "Duration": 2.2,
+    "Fps": 30.0,
+    "Loop": false,
+    "AreBeziersRestricted": true,
+    "CurveCount": 3,
+    "TotalSegmentCount": 8,
+    "TotalPointCount": 11,
+    "UserDataCount": 0,
+    "TotalUserDataSize": 0,
+    "FadeInTime": 0.4,
+    "FadeOutTime": 0.4
+  },
+  "Curves": [
+    {
+      "Target": "Parameter",
+      "Id": "ParamPeekOffset",
+      "Segments": [
+        0,
+        0,
+        0,
+        0.5,
+        1,
+        0,
+        1.6,
+        1,
+        0,
+        2.2,
+        0
+      ]
+    },
+    {
+      "Target": "Parameter",
+      "Id": "ParamBodyDirection",
+      "Segments": [
+        0,
+        0,
+        0,
+        0.3,
+        -1,
+        0,
+        2.2,
+        -1
+      ]
+    },
+    {
+      "Target": "Parameter",
+      "Id": "ParamAngleZ",
+      "Segments": [
+        0,
+        0,
+        0,
+        0.6,
+        8,
+        0,
+        1.6,
+        8,
+        0,
+        2.2,
+        0
+      ]
+    }
+  ]
+}

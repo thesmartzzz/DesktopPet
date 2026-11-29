@@ -1,0 +1,42 @@
+{
+  "Version": 3,
+  "FadeInTime": 0.35,
+  "Groups": [
+    [
+      {
+        "Id": "PartAccessoryHeadphone_Off",
+        "Link": [
+          "PartHeadphoneBand",
+          "PartHeadphoneEarcupL",
+          "PartHeadphoneEarcupR"
+        ]
+      },
+      {
+        "Id": "PartAccessoryHeadphone_On",
+        "Link": [
+          "PartHeadphoneBand",
+          "PartHeadphoneEarcupL",
+          "PartHeadphoneEarcupR"
+        ]
+      }
+    ],
+    [
+      {
+        "Id": "PartAccessoryLaptop_Off",
+        "Link": [
+          "PartLaptopScreen",
+          "PartLaptopKeyboard",
+          "PartLaptopLogo"
+        ]
+      },
+      {
+        "Id": "PartAccessoryLaptop_On",
+        "Link": [
+          "PartLaptopScreen",
+          "PartLaptopKeyboard",
+          "PartLaptopLogo"
+        ]
+      }
+    ]
+  ]
+}

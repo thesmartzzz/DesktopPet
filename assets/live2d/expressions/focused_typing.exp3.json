@@ -1,0 +1,25 @@
+{
+  "Version": 3,
+  "Parameters": [
+    {
+      "Id": "ParamEyeBallY",
+      "Value": -0.55,
+      "Blend": "Overwrite"
+    },
+    {
+      "Id": "ParamBrowLAngle",
+      "Value": -0.25,
+      "Blend": "Add"
+    },
+    {
+      "Id": "ParamBrowRAngle",
+      "Value": 0.25,
+      "Blend": "Add"
+    },
+    {
+      "Id": "ParamMouthForm",
+      "Value": 0.0,
+      "Blend": "Overwrite"
+    }
+  ]
+}

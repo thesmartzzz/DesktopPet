@@ -1,0 +1,47 @@
+{
+  "name": "xxl-desktop-pet",
+  "version": "0.1.0",
+  "private": true,
+  "description": "XXL — Windows Live2D desktop pet (Electron + Vue3 + TypeScript)",
+  "author": "XXL Team",
+  "license": "UNLICENSED",
+  "main": "out/main/index.js",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.preload.json --noEmit && vue-tsc -p tsconfig.renderer.json --noEmit",
+    "preview": "electron-vite preview",
+    "start": "electron .",
+    "dist:win": "electron-vite build && electron-builder --win --config electron-builder.yml",
+    "dist:portable": "node scripts/pack-portable.mjs",
+    "clean": "rimraf out dist node_modules/.vite",
+    "postinstall": "electron-builder install-app-deps || echo skip-app-deps"
+  },
+  "dependencies": {
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "archiver": "^7.0.1",
+    "electron": "^33.3.1",
+    "electron-builder": "^25.1.8",
+    "electron-vite": "^3.0.0",
+    "rimraf": "^6.0.1",
+    "typescript": "~5.6.3",
+    "vite": "^6.0.7",
+    "vue": "^3.5.13",
+    "vue-tsc": "^2.2.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron",
+      "esbuild"
+    ]
+  }
+}

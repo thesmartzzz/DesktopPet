@@ -1,0 +1,66 @@
+{
+  "model": "XXL.model3.json",
+  "runtimeReady": false,
+  "runtimeBlocker": "XXL.moc3 is a placeholder; export a real moc3 from Cubism Editor.",
+  "parameters": {
+    "eyeX": "ParamEyeBallX",
+    "eyeY": "ParamEyeBallY",
+    "bodyDirection": "ParamBodyDirection",
+    "headphone": "ParamAccessoryHeadphone",
+    "laptop": "ParamAccessoryLaptop",
+    "dragStruggle": "ParamDragStruggle",
+    "typingSpeed": "ParamTypingSpeed",
+    "musicSway": "ParamMusicSway",
+    "yawn": "ParamYawn"
+  },
+  "expressions": {
+    "default": "default_curiosity",
+    "happy": "happy",
+    "sleepy": "sleepy",
+    "startled": "startled",
+    "typing": "focused_typing",
+    "dragging": "drag_struggle"
+  },
+  "motions": {
+    "idle": [
+      "Idle",
+      0
+    ],
+    "observe": [
+      "Observe",
+      0
+    ],
+    "peekLeft": [
+      "PeekLeft",
+      0
+    ],
+    "peekRight": [
+      "PeekRight",
+      0
+    ],
+    "music": [
+      "Music",
+      0
+    ],
+    "yawn": [
+      "Yawn",
+      0
+    ],
+    "dragLoop": [
+      "DragLoop",
+      0
+    ],
+    "dragRelease": [
+      "DragRelease",
+      0
+    ],
+    "typingLoop": [
+      "TypingLoop",
+      0
+    ],
+    "typingEnd": [
+      "TypingEnd",
+      0
+    ]
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "Version": 3,
+  "Meta": {
+    "Duration": 0.7,
+    "Fps": 30.0,
+    "Loop": false,
+    "AreBeziersRestricted": true,
+    "CurveCount": 3,
+    "TotalSegmentCount": 4,
+    "TotalPointCount": 7,
+    "UserDataCount": 0,
+    "TotalUserDataSize": 0,
+    "FadeInTime": 0.05,
+    "FadeOutTime": 0.2
+  },
+  "Curves": [
+    {
+      "Target": "Parameter",
+      "Id": "ParamDragStruggle",
+      "Segments": [
+        0,
+        1,
+        0,
+        0.7,
+        0
+      ]
+    },
+    {
+      "Target": "Parameter",
+      "Id": "ParamTorsoLean",
+      "Segments": [
+        0,
+        0.5,
+        0,
+        0.7,
+        0
+      ]
+    },
+    {
+      "Target": "Parameter",
+      "Id": "ParamBodyAngleZ",
+      "Segments": [
+        0,
+        8,
+        0,
+        0.35,
+        -3,
+        0,
+        0.7,
+        0
+      ]
+    }
+  ]
+}

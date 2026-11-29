@@ -1,0 +1,57 @@
+{
+  "Version": 3,
+  "Meta": {
+    "Duration": 0.8,
+    "Fps": 30.0,
+    "Loop": false,
+    "AreBeziersRestricted": true,
+    "CurveCount": 3,
+    "TotalSegmentCount": 5,
+    "TotalPointCount": 8,
+    "UserDataCount": 0,
+    "TotalUserDataSize": 0,
+    "FadeInTime": 0.4,
+    "FadeOutTime": 0.4
+  },
+  "Curves": [
+    {
+      "Target": "Parameter",
+      "Id": "ParamTypingSpeed",
+      "Segments": [
+        0,
+        1,
+        0,
+        0.5,
+        0,
+        0,
+        0.8,
+        0
+      ]
+    },
+    {
+      "Target": "Parameter",
+      "Id": "ParamAccessoryLaptop",
+      "Segments": [
+        0,
+        1,
+        0,
+        0.55,
+        1,
+        0,
+        0.8,
+        0
+      ]
+    },
+    {
+      "Target": "Parameter",
+      "Id": "ParamAngleY",
+      "Segments": [
+        0,
+        -8,
+        0,
+        0.8,
+        0
+      ]
+    }
+  ]
+}

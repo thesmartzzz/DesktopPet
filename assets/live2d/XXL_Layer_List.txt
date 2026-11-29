@@ -1,0 +1,128 @@
+XXL Live2D Layer List
+Canvas: 3000 x 3000 px
+Color: RGB / 8 bit
+Background: Transparent
+Base pose: Front seated
+
+STATUS LEGEND
+[ART]   Extracted raster content from the generated reference
+[EMPTY] Named placeholder requiring manual repaint/completion
+[REF]   Flattened preview reference; visible by default in PSD
+
+[Hair]
+  [ART] Hair_Back_Base  (PSD layer: yes)
+  [ART] Hair_Front_Base  (PSD layer: yes)
+  [ART] Hair_Front_L_01  (PSD layer: yes)
+  [ART] Hair_Front_Center  (PSD layer: yes)
+  [ART] Hair_Front_R_01  (PSD layer: yes)
+  [ART] Hair_Top_Tuft_01  (PSD layer: yes)
+  [ART] Hair_Side_L_01  (PSD layer: yes)
+  [ART] Hair_Side_R_01  (PSD layer: yes)
+
+[Face]
+  [ART] Face_Base  (PSD layer: yes)
+  [ART] Ear_L  (PSD layer: yes)
+  [ART] Ear_R  (PSD layer: yes)
+  [EMPTY] Nose  (PSD layer: yes)
+  [ART] Cheek_L  (PSD layer: yes)
+  [ART] Cheek_R  (PSD layer: yes)
+  [EMPTY] Mole  (PSD layer: yes)
+  [EMPTY] Face_Shadow  (PSD layer: yes)
+
+[Brow]
+  [EMPTY] Brow_L  (PSD layer: yes)
+  [EMPTY] Brow_R  (PSD layer: yes)
+
+[Eyes]
+  [ART] Eye_L_White  (PSD layer: yes)
+  [ART] Eye_L_Iris  (PSD layer: yes)
+  [EMPTY] Eye_L_Pupil  (PSD layer: yes)
+  [EMPTY] Eye_L_Highlight_01  (PSD layer: yes)
+  [EMPTY] Eye_L_UpperLid  (PSD layer: yes)
+  [EMPTY] Eye_L_LowerLid  (PSD layer: yes)
+  [ART] Eye_R_White  (PSD layer: yes)
+  [ART] Eye_R_Iris  (PSD layer: yes)
+  [EMPTY] Eye_R_Pupil  (PSD layer: yes)
+  [EMPTY] Eye_R_Highlight_01  (PSD layer: yes)
+  [EMPTY] Eye_R_UpperLid  (PSD layer: yes)
+  [EMPTY] Eye_R_LowerLid  (PSD layer: yes)
+
+[Glasses]
+  [ART] Glasses_Frame_L  (PSD layer: yes)
+  [ART] Glasses_Frame_R  (PSD layer: yes)
+  [ART] Glasses_Bridge  (PSD layer: yes)
+  [EMPTY] Glasses_Temple_L  (PSD layer: yes)
+  [EMPTY] Glasses_Temple_R  (PSD layer: yes)
+  [EMPTY] Glasses_Lens_L  (PSD layer: yes)
+  [EMPTY] Glasses_Lens_R  (PSD layer: yes)
+
+[Mouth]
+  [EMPTY] Mouth_UpperLip  (PSD layer: yes)
+  [EMPTY] Mouth_LowerLip  (PSD layer: yes)
+  [ART] Mouth_Inner  (PSD layer: yes)
+  [EMPTY] Mouth_Teeth_Upper  (PSD layer: yes)
+  [EMPTY] Mouth_Tongue  (PSD layer: yes)
+
+[Body_Hoodie]
+  [EMPTY] Neck  (PSD layer: yes)
+  [EMPTY] Torso_Base  (PSD layer: yes)
+  [ART] Hoodie_Main  (PSD layer: yes)
+  [ART] Hoodie_Hood_Outer  (PSD layer: yes)
+  [ART] Hoodie_Hood_Inner_White  (PSD layer: yes)
+  [ART] Hoodie_String_L  (PSD layer: yes)
+  [ART] Hoodie_String_R  (PSD layer: yes)
+  [EMPTY] Hoodie_Pocket  (PSD layer: yes)
+  [EMPTY] Hoodie_Cuff_L  (PSD layer: yes)
+  [EMPTY] Hoodie_Cuff_R  (PSD layer: yes)
+  [ART] Hoodie_Logo_XXL_Blue  (PSD layer: yes)
+  [ART] Hoodie_Logo_XXL_WhiteOutline  (PSD layer: yes)
+  [EMPTY] Hoodie_Shadow  (PSD layer: yes)
+
+[Arms_Hands]
+  [EMPTY] Arm_L_Upper  (PSD layer: yes)
+  [EMPTY] Arm_L_Forearm  (PSD layer: yes)
+  [ART] Arm_L_Sleeve  (PSD layer: yes)
+  [ART] Hand_L_Base  (PSD layer: yes)
+  [EMPTY] Arm_R_Upper  (PSD layer: yes)
+  [EMPTY] Arm_R_Forearm  (PSD layer: yes)
+  [ART] Arm_R_Sleeve  (PSD layer: yes)
+  [ART] Hand_R_Base  (PSD layer: yes)
+
+[Legs_Shoes]
+  [ART] Pants_L_Upper  (PSD layer: yes)
+  [EMPTY] Pants_L_Lower  (PSD layer: yes)
+  [ART] Shoe_L_Base  (PSD layer: yes)
+  [EMPTY] Shoe_L_Sole  (PSD layer: yes)
+  [EMPTY] Shoe_L_Lace  (PSD layer: yes)
+  [ART] Shoe_L_WhitePart  (PSD layer: yes)
+  [ART] Pants_R_Upper  (PSD layer: yes)
+  [EMPTY] Pants_R_Lower  (PSD layer: yes)
+  [ART] Shoe_R_Base  (PSD layer: yes)
+  [EMPTY] Shoe_R_Sole  (PSD layer: yes)
+  [EMPTY] Shoe_R_Lace  (PSD layer: yes)
+  [ART] Shoe_R_WhitePart  (PSD layer: yes)
+
+[Accessory_Headphone]
+  [EMPTY] Headphone_Band  (PSD layer: yes)
+  [EMPTY] Headphone_Earcup_L_Blue  (PSD layer: yes)
+  [EMPTY] Headphone_Earcup_R_Blue  (PSD layer: yes)
+  [EMPTY] Headphone_Cushion_L_White  (PSD layer: yes)
+  [EMPTY] Headphone_Cushion_R_White  (PSD layer: yes)
+  [EMPTY] Headphone_Shadow  (PSD layer: yes)
+
+[Accessory_Laptop]
+  [EMPTY] Laptop_Screen_Back  (PSD layer: yes)
+  [EMPTY] Laptop_Screen_Front  (PSD layer: yes)
+  [EMPTY] Laptop_Keyboard_Base  (PSD layer: yes)
+  [EMPTY] Laptop_Keyboard_Keys  (PSD layer: yes)
+  [EMPTY] Laptop_Hinge  (PSD layer: yes)
+  [EMPTY] Laptop_Logo_Blue  (PSD layer: yes)
+  [EMPTY] Laptop_Shadow  (PSD layer: yes)
+
+[Reference]
+  [REF] Reference_Composite  (PSD layer: yes)
+
+PRODUCTION NOTE
+The PSD is an AI-assisted layered scaffold. Extracted layers use approximate raster masks.
+All [EMPTY] layers, hidden body regions, clean deformation boundaries, and accessory artwork require manual illustration before Cubism rigging.
+The authoritative production rules are defined in LIVE2D_SPEC(1).md.

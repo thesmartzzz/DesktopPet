@@ -1,0 +1,136 @@
+{
+  "Version": 3,
+  "FileReferences": {
+    "Moc": "XXL.moc3",
+    "Textures": [
+      "textures/texture_00.png"
+    ],
+    "Physics": "XXL.physics3.json",
+    "Pose": "XXL.pose3.json",
+    "Expressions": [
+      {
+        "Name": "default_curiosity",
+        "File": "expressions/default_curiosity.exp3.json"
+      },
+      {
+        "Name": "happy",
+        "File": "expressions/happy.exp3.json"
+      },
+      {
+        "Name": "sleepy",
+        "File": "expressions/sleepy.exp3.json"
+      },
+      {
+        "Name": "startled",
+        "File": "expressions/startled.exp3.json"
+      },
+      {
+        "Name": "focused_typing",
+        "File": "expressions/focused_typing.exp3.json"
+      },
+      {
+        "Name": "drag_struggle",
+        "File": "expressions/drag_struggle.exp3.json"
+      }
+    ],
+    "Motions": {
+      "Idle": [
+        {
+          "File": "motions/idle_01.motion3.json",
+          "FadeInTime": 0.5,
+          "FadeOutTime": 0.5
+        }
+      ],
+      "Observe": [
+        {
+          "File": "motions/observe_01.motion3.json",
+          "FadeInTime": 0.2,
+          "FadeOutTime": 0.3
+        }
+      ],
+      "PeekLeft": [
+        {
+          "File": "motions/peek_left.motion3.json",
+          "FadeInTime": 0.2,
+          "FadeOutTime": 0.3
+        }
+      ],
+      "PeekRight": [
+        {
+          "File": "motions/peek_right.motion3.json",
+          "FadeInTime": 0.2,
+          "FadeOutTime": 0.3
+        }
+      ],
+      "Music": [
+        {
+          "File": "motions/music_01.motion3.json",
+          "FadeInTime": 0.4,
+          "FadeOutTime": 0.4
+        }
+      ],
+      "Yawn": [
+        {
+          "File": "motions/yawn_01.motion3.json",
+          "FadeInTime": 0.3,
+          "FadeOutTime": 0.4
+        }
+      ],
+      "DragLoop": [
+        {
+          "File": "motions/drag_struggle_loop.motion3.json",
+          "FadeInTime": 0.1,
+          "FadeOutTime": 0.1
+        }
+      ],
+      "DragRelease": [
+        {
+          "File": "motions/drag_release.motion3.json",
+          "FadeInTime": 0.05,
+          "FadeOutTime": 0.2
+        }
+      ],
+      "TypingLoop": [
+        {
+          "File": "motions/typing_loop.motion3.json",
+          "FadeInTime": 0.25,
+          "FadeOutTime": 0.25
+        }
+      ],
+      "TypingEnd": [
+        {
+          "File": "motions/typing_end.motion3.json",
+          "FadeInTime": 0.1,
+          "FadeOutTime": 0.2
+        }
+      ]
+    }
+  },
+  "Groups": [
+    {
+      "Target": "Parameter",
+      "Name": "EyeBlink",
+      "Ids": [
+        "ParamEyeLOpen",
+        "ParamEyeROpen"
+      ]
+    },
+    {
+      "Target": "Parameter",
+      "Name": "LipSync",
+      "Ids": [
+        "ParamMouthOpenY"
+      ]
+    }
+  ],
+  "HitAreas": [
+    {
+      "Id": "HitAreaHead",
+      "Name": "Head"
+    },
+    {
+      "Id": "HitAreaBody",
+      "Name": "Body"
+    }
+  ]
+}
