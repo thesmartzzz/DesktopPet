@@ -1,5 +1,8 @@
 import type { PetRenderer } from './pet-renderer';
+import type { SpritePose } from '../anim/pose-controller';
+import { NEUTRAL_POSE } from '../anim/pose-controller';
 import type { PetState } from '../state/pet-state-machine';
+import type { SpriteMask } from '@shared/types';
 import { petRenderConfig } from './config';
 
 type SpriteName = 'idle' | 'smile' | 'click' | 'sleep' | 'drag' | 'blink';
@@ -23,27 +26,27 @@ const STATE_TO_SPRITE: Record<PetState, SpriteName> = {
   typing: 'idle',
 };
 
+// 姿态位移的参考尺寸：窗口基准宽度 400px
+const REFERENCE_SIZE = 400;
+
+// 掩码尚未加载时的兜底命中范围（图片归一化坐标），按角色在 512px 图中的实际位置估算
+const FALLBACK_BOUNDS = { left: 0.28, right: 0.72, top: 0.02, bottom: 0.94 };
+
 export interface SpriteRendererOptions {
   root: HTMLElement;
   onLoadError?: (err: Error) => void;
 }
 
 interface Transform {
-  offsetX: number;
-  offsetY: number;
   scale: number;
   flipX: boolean;
-  rotationDeg: number;
-  bounceLift: number;
-  bounceScale: number;
-  bobLift: number;
-  bobScale: number;
 }
 
 export class SpriteRenderer implements PetRenderer {
   private root: HTMLElement;
   private img: HTMLImageElement | null = null;
   private cache = new Map<SpriteName, HTMLImageElement>();
+  private masks = new Map<SpriteName, SpriteMask>();
   private currentState: PetState = 'idle';
   private currentSprite: SpriteName = 'idle';
   private baseSprite: SpriteName = 'idle';
@@ -53,22 +56,13 @@ export class SpriteRenderer implements PetRenderer {
   private onLoadError?: (err: Error) => void;
 
   private transform: Transform = {
-    offsetX: 0,
-    offsetY: 0,
     scale: 1,
     flipX: false,
-    rotationDeg: 0,
-    bounceLift: 0,
-    bounceScale: 1,
-    bobLift: 0,
-    bobScale: 1,
   };
+  private pose: SpritePose = { ...NEUTRAL_POSE };
+  private lastTransformCss = '';
 
   private blinkTimer: ReturnType<typeof setTimeout> | null = null;
-  private clickTimer: ReturnType<typeof setTimeout> | null = null;
-  private ambientRafId: number | null = null;
-  private ambientStartMs = 0;
-  private ambientMode: 'idle' | 'sleep' | 'none' = 'none';
 
   constructor(opts: SpriteRendererOptions) {
     this.root = opts.root;
@@ -86,7 +80,8 @@ export class SpriteRenderer implements PetRenderer {
     this.applyTransform();
     this.setSpriteImmediate('idle');
     this.ready = true;
-    this.startAmbientForState('idle');
+    // 命中测试用的透明度掩码异步加载，期间先用兜底范围
+    void this.loadMasks();
   }
 
   setState(state: PetState): void {
@@ -97,25 +92,12 @@ export class SpriteRenderer implements PetRenderer {
     const target = STATE_TO_SPRITE[state] ?? 'idle';
     this.baseSprite = target;
 
-    if (this.clickTimer) {
-      clearTimeout(this.clickTimer);
-      this.clickTimer = null;
-      this.transform.bounceLift = 0;
-      this.transform.bounceScale = 1;
-    }
     if (this.blinkTimer) {
       clearTimeout(this.blinkTimer);
       this.blinkTimer = null;
     }
 
     this.setSpriteImmediate(target);
-    if (state === 'yawning') {
-      this.startAmbientForState('sleep');
-    } else if (state === 'idle') {
-      this.startAmbientForState('idle');
-    } else {
-      this.startAmbientForState('none');
-    }
   }
 
   setScale(scale: number): void {
@@ -128,16 +110,53 @@ export class SpriteRenderer implements PetRenderer {
     this.applyTransform();
   }
 
-  setRotation(degree: number): void {
-    const clamped = Math.max(-45, Math.min(45, degree));
-    this.transform.rotationDeg = clamped;
+  setPose(pose: SpritePose): void {
+    if (this.destroyed) return;
+    this.pose = pose;
     this.applyTransform();
   }
 
-  setPositionOffset(x: number, y: number): void {
-    this.transform.offsetX = x;
-    this.transform.offsetY = y;
-    this.applyTransform();
+  /**
+   * 光标是否落在角色身上（窗口客户区坐标）。
+   * 按 PNG 的 alpha 判断，所以图片四周的透明边不拦截点击。
+   */
+  hitTest(clientX: number, clientY: number): boolean {
+    if (this.destroyed || !this.img) return true;
+    // 父容器不做变换，它的盒子就是图片未变换时的布局位置
+    const box = this.root.getBoundingClientRect();
+    const drawn = Math.min(box.width, box.height);
+    if (drawn <= 0) return false;
+
+    // 依次撤销姿态的位移、旋转、缩放（都围绕底部中心），换算回未变换的坐标
+    const unit = this.unitScale();
+    const originX = box.left + box.width / 2;
+    const originY = box.top + box.height;
+    const movedX = clientX - this.pose.offsetX * unit - originX;
+    const movedY = clientY - this.pose.offsetY * unit - originY;
+    const a = (-this.pose.rotationDeg * Math.PI) / 180;
+    const cos = Math.cos(a);
+    const sin = Math.sin(a);
+    const x = originX + (movedX * cos - movedY * sin) / this.pose.scaleX;
+    const y = originY + (movedX * sin + movedY * cos) / this.pose.scaleY;
+
+    // object-fit: contain + 底部居中：图片实际绘制在中央的正方形里
+    let u = (x - (box.left + (box.width - drawn) / 2)) / drawn;
+    const v = (y - (box.top + box.height - drawn)) / drawn;
+    if (this.transform.flipX) u = 1 - u;
+    if (u < 0 || u >= 1 || v < 0 || v >= 1) return false;
+
+    const mask = this.masks.get(this.currentSprite) ?? this.masks.get('idle');
+    if (!mask) {
+      return (
+        u >= FALLBACK_BOUNDS.left &&
+        u <= FALLBACK_BOUNDS.right &&
+        v >= FALLBACK_BOUNDS.top &&
+        v <= FALLBACK_BOUNDS.bottom
+      );
+    }
+    const cx = Math.min(mask.width - 1, Math.floor(u * mask.width));
+    const cy = Math.min(mask.height - 1, Math.floor(v * mask.height));
+    return mask.alpha[cy * mask.width + cx] === 1;
   }
 
   triggerBlink(): void {
@@ -162,47 +181,18 @@ export class SpriteRenderer implements PetRenderer {
     step();
   }
 
-  triggerClickBounce(): void {
-    if (this.destroyed) return;
-    const { clickBounceMs } = petRenderConfig.timing;
-    const { clickLiftPx, clickScale } = petRenderConfig.interaction;
-
-    if (this.clickTimer) {
-      clearTimeout(this.clickTimer);
-      this.clickTimer = null;
-    }
-
-    this.transform.bounceLift = -clickLiftPx;
-    this.transform.bounceScale = clickScale;
-    this.applyTransform();
-
-    this.clickTimer = setTimeout(() => {
-      this.clickTimer = null;
-      this.transform.bounceLift = 0;
-      this.transform.bounceScale = 1;
-      this.applyTransform();
-    }, clickBounceMs);
-  }
-
   destroy(): void {
     this.destroyed = true;
     if (this.blinkTimer) {
       clearTimeout(this.blinkTimer);
       this.blinkTimer = null;
     }
-    if (this.clickTimer) {
-      clearTimeout(this.clickTimer);
-      this.clickTimer = null;
-    }
-    if (this.ambientRafId !== null) {
-      cancelAnimationFrame(this.ambientRafId);
-      this.ambientRafId = null;
-    }
     if (this.img && this.img.parentElement === this.root) {
       this.root.removeChild(this.img);
     }
     this.img = null;
     this.cache.clear();
+    this.masks.clear();
   }
 
   private buildDom(): void {
@@ -242,7 +232,19 @@ export class SpriteRenderer implements PetRenderer {
     }
   }
 
-  private loadSprite(name: SpriteName): Promise<HTMLImageElement> {
+  private async loadMasks(): Promise<void> {
+    const names = Object.keys(SPRITE_FILES) as SpriteName[];
+    for (const name of names) {
+      try {
+        const mask = await window.xxl.getSpriteMask(SPRITE_FILES[name]);
+        if (!this.destroyed) this.masks.set(name, mask);
+      } catch (err) {
+        console.warn('[sprite-renderer] mask unavailable, using fallback bounds:', name, err);
+      }
+    }
+  }
+
+  private async loadSprite(name: SpriteName): Promise<HTMLImageElement> {
     const cached = this.cache.get(name);
     if (cached && cached.complete && cached.naturalWidth > 0) {
       return Promise.resolve(cached);
@@ -307,49 +309,26 @@ export class SpriteRenderer implements PetRenderer {
     this.img.style.visibility = 'hidden';
   }
 
-  private applyTransform(): void {
-    if (!this.img) return;
-    const t = this.transform;
-    const tx = t.offsetX;
-    const ty = t.offsetY + t.bounceLift + t.bobLift;
-    const s = t.scale * t.bounceScale * t.bobScale;
-    const sx = t.flipX ? -s : s;
-    this.img.style.transform = `translate3d(${tx}px, ${ty}px, 0) rotate(${t.rotationDeg}deg) scale(${sx}, ${s})`;
+  /** 参考尺寸 → 实际像素的换算系数：图片按 contain 绘制后的边长 / 400 */
+  private unitScale(): number {
+    if (!this.img) return 1;
+    const w = this.img.offsetWidth;
+    const h = this.img.offsetHeight;
+    if (w <= 0 || h <= 0) return 1;
+    return Math.min(w, h) / REFERENCE_SIZE;
   }
 
-  private startAmbientForState(mode: 'idle' | 'sleep' | 'none'): void {
-    if (this.ambientMode === mode) return;
-    this.ambientMode = mode;
-    if (this.ambientRafId !== null) {
-      cancelAnimationFrame(this.ambientRafId);
-      this.ambientRafId = null;
-    }
-    if (mode === 'none') {
-      this.transform.bobLift = 0;
-      this.transform.bobScale = 1;
-      this.applyTransform();
-      return;
-    }
-    this.ambientStartMs = performance.now();
-    const tick = (t: number): void => {
-      if (this.destroyed || this.ambientMode !== mode) return;
-      const elapsed = t - this.ambientStartMs;
-      if (mode === 'idle') {
-        const { idleBobPeriodMs, idleBobPx, idleBobScale } = petRenderConfig.timing;
-        const phase = (elapsed % idleBobPeriodMs) / idleBobPeriodMs;
-        const wave = Math.sin(phase * Math.PI * 2);
-        this.transform.bobLift = -Math.abs(wave) * idleBobPx;
-        this.transform.bobScale = 1 + wave * idleBobScale * 0.5 + idleBobScale * 0.5;
-      } else if (mode === 'sleep') {
-        const { sleepBreathPeriodMs, sleepBreathPx, sleepBreathScale } = petRenderConfig.timing;
-        const phase = (elapsed % sleepBreathPeriodMs) / sleepBreathPeriodMs;
-        const wave = Math.sin(phase * Math.PI * 2);
-        this.transform.bobLift = -Math.abs(wave) * sleepBreathPx;
-        this.transform.bobScale = 1 + wave * sleepBreathScale * 0.5 + sleepBreathScale * 0.5;
-      }
-      this.applyTransform();
-      this.ambientRafId = requestAnimationFrame(tick);
-    };
-    this.ambientRafId = requestAnimationFrame(tick);
+  private applyTransform(): void {
+    if (!this.img) return;
+    const unit = this.unitScale();
+    const x = this.pose.offsetX * unit;
+    const y = this.pose.offsetY * unit;
+    const s = this.transform.scale;
+    const sx = (this.transform.flipX ? -1 : 1) * s * this.pose.scaleX;
+    const sy = s * this.pose.scaleY;
+    const css = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) rotate(${this.pose.rotationDeg.toFixed(2)}deg) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+    if (css === this.lastTransformCss) return;
+    this.lastTransformCss = css;
+    this.img.style.transform = css;
   }
 }

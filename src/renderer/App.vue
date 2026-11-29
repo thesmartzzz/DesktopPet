@@ -4,7 +4,7 @@
     <div
       ref="petRef"
       class="pet-placeholder"
-      :class="{ dragging: isDragging, locked: isLocked, paused: isPaused, muted: isMuted }"
+      :class="{ dragging: isDragging, locked: isLocked, paused: isPaused, muted: isMuted, 'is-over': isOver }"
     >
       <PetCanvas
         ref="canvasRef"
@@ -16,6 +16,8 @@
         :paused="isPaused || isSuspended"
         @ready="onAdapterReady"
         @state-change="onStateChange"
+        @hover="isOver = $event"
+        @pose="petPose = $event"
       />
       <DialogueBubble
         :visible="dialogueVisible && currentDialogue !== null && currentEdge === null"
@@ -36,7 +38,7 @@
           <span v-if="isSuspended" class="badge badge-suspend">suspended</span>
         </div>
         <div class="hint">
-          {{ isLocked ? 'locked · unlock to drag' : 'drag me · scroll to resize · L to lock' }}
+          {{ isLocked ? 'locked · unlock to drag' : 'drag me · scroll to resize' }}
         </div>
       </div>
     </div>
@@ -46,6 +48,7 @@
       :history="petHistory"
       :adapter-kind="adapterKind"
       :adapter-reason="adapterReason"
+      :pose="petPose"
       :get-machine="() => canvasRef?.getMachine() ?? null"
       :get-adapter="() => canvasRef?.getAdapter() ?? null"
     />
@@ -65,11 +68,15 @@ import { DialogueScheduler } from './dialogues/scheduler';
 import type { AppConfig, EdgeSide } from '../shared/types';
 import type { PetState, StateChange } from './state/pet-state-machine';
 import type { RendererKind } from './render/pet-renderer';
+import { NEUTRAL_POSE, type SpritePose } from './anim/pose-controller';
 import type { Dialogue } from '@shared/types/dialogue';
 
 const viewMode = new URLSearchParams(window.location.search).get('view');
 const sound = useSound();
 
+// 光标是否停在角色身上（由 PetCanvas 的命中测试给出），决定悬停层的显示
+const isOver = ref(false);
+const petPose = ref<SpritePose>({ ...NEUTRAL_POSE });
 const currentDialogue = ref<Dialogue | null>(null);
 const dialogueVisible = ref(false);
 let dialogueTimer: ReturnType<typeof setTimeout> | null = null;
@@ -256,16 +263,6 @@ async function onWheel(e: WheelEvent): Promise<void> {
   }
 }
 
-async function onKey(e: KeyboardEvent): Promise<void> {
-  if (e.key === 'l' || e.key === 'L') {
-    try {
-      config.value = await window.xxl.setLocked(!isLocked.value);
-    } catch (err) {
-      console.error('[XXL] setLocked failed', err);
-    }
-  }
-}
-
 let unsubConfig: (() => void) | null = null;
 let unsubPos: (() => void) | null = null;
 let unsubPower: (() => void) | null = null;
@@ -277,7 +274,6 @@ onMounted(async () => {
     version.value = await window.xxl.getVersion();
     await refreshConfig();
     window.addEventListener('wheel', onWheel, { passive: true });
-    window.addEventListener('keydown', onKey);
 
     unsubConfig = window.xxl.onConfigChanged((next) => {
       config.value = next;
@@ -321,7 +317,6 @@ watch(
 
 onBeforeUnmount(() => {
   window.removeEventListener('wheel', onWheel);
-  window.removeEventListener('keydown', onKey);
   clearDialogueTimer();
   scheduler?.stop();
   scheduler = null;
@@ -353,12 +348,11 @@ onBeforeUnmount(() => {
   border-radius: 0;
   backdrop-filter: none;
   border: none;
-  cursor: grab;
+  cursor: default;
   touch-action: none;
   box-sizing: border-box;
   width: 100%;
   height: 100%;
-  transition: transform 0.15s ease;
 }
 
 .pet-canvas-slot {
@@ -369,9 +363,12 @@ onBeforeUnmount(() => {
   height: 100%;
 }
 
+.pet-placeholder.is-over {
+  cursor: grab;
+}
+
 .pet-placeholder.dragging {
   cursor: grabbing;
-  transform: scale(1.03) rotate(-1.5deg);
 }
 
 .pet-placeholder.locked {
@@ -393,8 +390,8 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
-.pet-placeholder:hover .status,
-.pet-placeholder:hover .debug {
+.pet-placeholder.is-over .status,
+.pet-placeholder.is-over .debug {
   opacity: 1;
 }
 

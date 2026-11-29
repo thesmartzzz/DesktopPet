@@ -1,5 +1,5 @@
 <template>
-  <div class="debug-panel" :class="{ collapsed }">
+  <div class="debug-panel" :class="{ collapsed }" data-pet-interactive>
     <div class="header" @click="collapsed = !collapsed">
       <span class="dot" :class="stateClass"></span>
       <span class="title">XXL Debug</span>
@@ -13,6 +13,16 @@
         <div class="adapter-line">
           <span class="tag" :class="'tag-' + (adapterKind ?? 'unknown')">{{ adapterKind ?? '...' }}</span>
           <span v-if="adapterReason" class="reason">{{ adapterReason }}</span>
+        </div>
+      </section>
+
+      <section v-if="pose" class="section">
+        <div class="section-title">Pose (continuous)</div>
+        <div class="pose-grid mono">
+          <span>x {{ pose.offsetX.toFixed(1) }}</span>
+          <span>y {{ pose.offsetY.toFixed(1) }}</span>
+          <span>rot {{ pose.rotationDeg.toFixed(1) }}°</span>
+          <span>scale {{ pose.scaleX.toFixed(3) }} / {{ pose.scaleY.toFixed(3) }}</span>
         </div>
       </section>
 
@@ -86,6 +96,7 @@ import {
   type StateChange,
   type PetStateMachine,
 } from '../state/pet-state-machine';
+import type { SpritePose } from '../anim/pose-controller';
 import type { ModelAdapter, ExpressionName, AccessoryName } from '../live2d/model-adapter';
 
 const props = defineProps<{
@@ -93,6 +104,7 @@ const props = defineProps<{
   history: StateChange[];
   adapterKind: 'sprite' | 'live2d' | 'mock' | null;
   adapterReason?: string;
+  pose?: SpritePose;
   getMachine: () => PetStateMachine | null;
   getAdapter: () => ModelAdapter | null;
 }>();
@@ -270,6 +282,13 @@ function formatTime(t: number): string {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
+}
+
+.pose-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 8px;
+  font-size: 10px;
 }
 
 .btn {

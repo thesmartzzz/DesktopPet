@@ -35,6 +35,12 @@ export function useWindowDrag(
 
   const onPointerMove = (e: PointerEvent): void => {
     if (pointerId !== e.pointerId) return;
+    // 松开事件可能丢失（例如按下后滑出角色、窗口变为鼠标穿透）：
+    // 没有按键按着就不该再有待定的按下，否则之后移动会误触发拖动
+    if ((e.buttons & 1) === 0) {
+      pointerId = null;
+      return;
+    }
     if (binding.isLocked?.()) return;
 
     if (!dragging) {

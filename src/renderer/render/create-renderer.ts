@@ -72,16 +72,10 @@ function wrapAdapterAsRenderer(adapter: ModelAdapter): PetRenderer {
     setFlipX() {
       void 0;
     },
-    setRotation() {
-      void 0;
-    },
-    setPositionOffset() {
+    setPose() {
       void 0;
     },
     triggerBlink() {
-      void 0;
-    },
-    triggerClickBounce() {
       void 0;
     },
     destroy() {

@@ -97,6 +97,8 @@ src/
 | `window:drag-end` | R→M | `void` | 拖动结束（触发吸附） | 2 |
 | `window:set-locked` | R→M | `{ locked: boolean }` | 锁定位置 | 5 |
 | `window:set-scale` | R→M | `{ scale: number }` | 缩放 | 2 |
+| `window:set-click-through` | R→M→R | `{ ignore: boolean } → { ignore: boolean }` | 鼠标穿透开关；拖动期间主进程强制不穿透 | 8 |
+| `app:get-sprite-mask` | R→M→R | `{ file: string } → SpriteMask` | 精灵图透明度掩码（仅白名单文件名），用于命中测试 | 8 |
 | `window:hide` / `window:show` | R→M | `void` | 显示/隐藏 | 5 |
 | `config:get` | R→M→R | `void → AppConfig` | 读取配置 | 2 |
 | `config:set` | R→M→R | `Partial<AppConfig>` | 更新配置 | 2 |
@@ -140,13 +142,17 @@ new BrowserWindow({
   alwaysOnTop: true,
   hasShadow: false,
   backgroundColor: '#00000000',
-  focusable: true,       // 阶段 5 起在锁定位置模式下可切换为 false
+  focusable: false,      // 不抢键盘焦点；位置锁定等操作走托盘菜单
   show: false,           // ready-to-show 后再显示
   webPreferences: { ...见上 }
 })
 ```
 
 阶段 2 起加：`setAlwaysOnTop(true, 'screen-saver')`（跨越屏保层级）。
+
+### 点击穿透
+
+窗口对鼠标默认"透明"（`setIgnoreMouseEvents(true, { forward: true })`），点击落到下层窗口。渲染进程按精灵图的 alpha 做命中测试：光标落在角色身上才恢复可交互，并据此显示悬停层。掩码由主进程 `system/sprite-mask.ts` 用 `nativeImage` 解码并降采样成网格，渲染进程只能按白名单文件名请求。拖动期间主进程强制保持可交互，避免收不到松开事件。
 
 ## 7. 状态机（阶段 4 详设）
 
@@ -160,6 +166,16 @@ initializing → idle
 ```
 
 优先级：`hidden/suspended > paused > dragging > 用户点击 > 系统事件 > 随机 > idle`。
+
+### 连续姿态层（`renderer/anim/pose-controller.ts`）
+
+状态机只产出"基础状态"。`PoseController` 每帧把三类东西合成目标姿态，各通道用指数缓动 / 弹簧逼近后交给渲染器写成 CSS transform：
+
+1. 基础状态自带的节奏：听歌摇摆、打字抖动、哈欠伸展、拖动挣扎……
+2. 输入叠加：朝光标倾身、拖动惯性（由窗口位置变化率得到拖动速度）
+3. 持续叠加：呼吸、单击弹簧
+
+帧循环在 `components/PetCanvas.vue`：活跃时逐帧渲染，空闲时降到 24fps。全部参数集中在 `render/config.ts` 的 `pose` 一节，位移以参考高度 480px 为单位。
 
 ## 8. 持久化数据
 

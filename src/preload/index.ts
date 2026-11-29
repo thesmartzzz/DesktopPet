@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { IPC_CHANNELS } from '@shared/constants/channels.js';
-import type { AppConfig, EdgeSide } from '@shared/types/index.js';
+import type { AppConfig, EdgeSide, SpriteMask } from '@shared/types/index.js';
 import type { AppConfigPartial } from '@shared/schemas/index.js';
 
 type PowerType = 'lock' | 'unlock' | 'suspend' | 'resume';
@@ -31,6 +31,10 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.WINDOW_SET_LOCKED, { locked }),
   setScale: (scale: number): Promise<AppConfig> =>
     ipcRenderer.invoke(IPC_CHANNELS.WINDOW_SET_SCALE, { scale }),
+  setClickThrough: (ignore: boolean): Promise<{ ignore: boolean }> =>
+    ipcRenderer.invoke(IPC_CHANNELS.WINDOW_SET_CLICK_THROUGH, { ignore }),
+  getSpriteMask: (file: string): Promise<SpriteMask> =>
+    ipcRenderer.invoke(IPC_CHANNELS.APP_GET_SPRITE_MASK, { file }),
 
   hide: (): void => ipcRenderer.send(IPC_CHANNELS.WINDOW_HIDE),
   show: (): void => ipcRenderer.send(IPC_CHANNELS.WINDOW_SHOW),

@@ -4,13 +4,15 @@ export const IPC_CHANNELS = {
   // App
   APP_PING: 'app:ping',
   APP_GET_VERSION: 'app:get-version',
-  
+  APP_GET_SPRITE_MASK: 'app:get-sprite-mask',
+
   // Window
   WINDOW_DRAG_START: 'window:drag-start',
   WINDOW_DRAG_MOVE: 'window:drag-move',
   WINDOW_DRAG_END: 'window:drag-end',
   WINDOW_SET_LOCKED: 'window:set-locked',
   WINDOW_SET_SCALE: 'window:set-scale',
+  WINDOW_SET_CLICK_THROUGH: 'window:set-click-through',
   WINDOW_HIDE: 'window:hide',
   WINDOW_SHOW: 'window:show',
   

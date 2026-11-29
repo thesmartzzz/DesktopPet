@@ -62,6 +62,14 @@ export interface SetScalePayload {
   scale: number;
 }
 
+/** 精灵图透明度掩码：下采样后的网格，行优先，1 = 该格内有不透明像素 */
+export interface SpriteMask {
+  file: string;
+  width: number;
+  height: number;
+  alpha: number[];
+}
+
 export interface PowerEvent {
   type: 'lock' | 'unlock' | 'suspend' | 'resume';
 }

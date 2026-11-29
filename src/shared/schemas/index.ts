@@ -54,6 +54,15 @@ export const ConfigSetPayloadSchema = AppConfigSchema.deepPartial();
 
 export type AppConfigPartial = z.infer<typeof ConfigSetPayloadSchema>;
 
+export const SetClickThroughPayloadSchema = z.object({
+  ignore: z.boolean(),
+});
+
+// 只接受文件名；真正的路径由主进程按白名单解析，渲染进程无法指定任意路径
+export const SpriteMaskRequestSchema = z.object({
+  file: z.string().regex(/^[a-z]+\.png$/),
+});
+
 export const DialogueCategorySchema = z.enum([
   'daily',
   'coding',

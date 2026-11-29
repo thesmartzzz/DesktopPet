@@ -28,6 +28,8 @@ let petWindow: BrowserWindow | null = null;
 let dragging = false;
 let dragAnchor: { winX: number; winY: number; ptrX: number; ptrY: number } | null = null;
 let lastBroadcastTime = 0;
+// true = 窗口对鼠标透明（点击落到下层窗口）。由渲染进程按命中测试结果驱动
+let clickThrough = false;
 
 let removeDisplaysListener: (() => void) | null = null;
 
@@ -94,7 +96,8 @@ export async function createPetWindow(): Promise<BrowserWindow> {
     alwaysOnTop: config.settings.alwaysOnTop,
     hasShadow: false,
     backgroundColor: '#00000000',
-    focusable: true,
+    // 不可聚焦：点击桌宠不会抢走当前应用的键盘焦点
+    focusable: false,
     show: false,
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
@@ -119,6 +122,7 @@ export async function createPetWindow(): Promise<BrowserWindow> {
   petWindow.on('closed', () => {
     stopCursorTracker();
     petWindow = null;
+    clickThrough = false;
     if (removeDisplaysListener) {
       removeDisplaysListener();
       removeDisplaysListener = null;
@@ -173,6 +177,20 @@ export function beginDrag(): void {
     dragAnchor = { winX, winY, ptrX: pt.x, ptrY: pt.y };
   }
   dragging = true;
+  // 拖动期间必须保持可交互，否则光标一旦离开角色就收不到松开事件
+  setClickThrough(false);
+}
+
+/**
+ * 切换鼠标穿透。forward 让窗口在穿透状态下仍能收到鼠标移动事件，
+ * 渲染进程据此判断光标何时回到角色身上。
+ */
+export function setClickThrough(ignore: boolean): void {
+  if (!petWindow || petWindow.isDestroyed()) return;
+  const next = dragging ? false : ignore;
+  if (next === clickThrough) return;
+  clickThrough = next;
+  petWindow.setIgnoreMouseEvents(next, { forward: true });
 }
 
 export function updateDrag(): void {
@@ -290,6 +308,9 @@ export async function setScale(scale: number): Promise<void> {
 
 export function showPet(): void {
   if (petWindow && !petWindow.isDestroyed()) {
+    // 隐藏期间光标可能已移动，先恢复可交互，由渲染进程的下一次命中判定修正
+    clickThrough = false;
+    petWindow.setIgnoreMouseEvents(false);
     petWindow.show();
   }
 }

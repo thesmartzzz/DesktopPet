@@ -5,6 +5,8 @@ import {
   SetLockedPayloadSchema,
   SetScalePayloadSchema,
   ConfigSetPayloadSchema,
+  SetClickThroughPayloadSchema,
+  SpriteMaskRequestSchema,
 } from '@shared/schemas/index.js';
 import {
   beginDrag,
@@ -12,10 +14,12 @@ import {
   endDrag,
   setLocked,
   setScale,
+  setClickThrough,
   showPet,
   hidePet,
 } from '../windows/pet-window.js';
 import { getConfig, updateConfig } from '../persistence/config-store.js';
+import { getSpriteMask } from '../system/sprite-mask.js';
 import { openSettingsWindow } from '../windows/settings-window.js';
 import type { z } from 'zod';
 
@@ -61,6 +65,17 @@ export function registerAllHandlers(): void {
     const { scale } = validate(SetScalePayloadSchema, payload, IPC_CHANNELS.WINDOW_SET_SCALE);
     await setScale(scale);
     return getConfig();
+  });
+
+  safeHandle(IPC_CHANNELS.WINDOW_SET_CLICK_THROUGH, (_e, payload) => {
+    const { ignore } = validate(SetClickThroughPayloadSchema, payload, IPC_CHANNELS.WINDOW_SET_CLICK_THROUGH);
+    setClickThrough(ignore);
+    return { ignore };
+  });
+
+  safeHandle(IPC_CHANNELS.APP_GET_SPRITE_MASK, (_e, payload) => {
+    const { file } = validate(SpriteMaskRequestSchema, payload, IPC_CHANNELS.APP_GET_SPRITE_MASK);
+    return getSpriteMask(file);
   });
 
   ipcMain.on(IPC_CHANNELS.WINDOW_DRAG_START, (_event, payload) => {
