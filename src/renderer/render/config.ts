@@ -7,10 +7,12 @@ export const petRenderConfig = {
   preloadSprites: true,
 
   timing: {
-    blinkFrameMs: 90,
+    blinkFrameMs: 115,
+    /** 行走完整两步循环频率（Hz）：1.75Hz × 4 帧 = 7.0 fps，自然轻快 Q 版步频 */
+    walkCycleHz: 1.75,
   },
 
-  // 连续姿态层（anim/pose-controller）。位移以"参考高度 480px"为单位，渲染器按实际显示尺寸换算
+  // 连续姿态层（anim/pose-controller）。位移以"参考正方形边长 400px"为单位，渲染器按实际绘制尺寸换算
   pose: {
     // 空闲时的帧间隔；活跃时逐帧渲染
     idleFrameMs: 1000 / 24,
@@ -20,7 +22,7 @@ export const petRenderConfig = {
 
     // 各通道的指数缓动速率（每秒）；拖动时用 easeDrag，反应更快
     easeOffset: 14,
-    easeRotate: 10,
+    easeRotate: 12,
     easeScale: 12,
     easeDrag: 24,
 
@@ -53,8 +55,24 @@ export const petRenderConfig = {
     breathPx: 2,
     breathScale: 0.006,
     sleepBreathPeriodMs: 4200,
-    sleepBreathPx: 1,
-    sleepBreathScale: 0.005,
+    sleepBreathPx: 2.2,
+    sleepBreathScale: 0.012,
+
+    // 侧边隐藏探头：与主进程 computeSideHideGeometry 19° 实测像素几何一致（约 2/3 头部、0 窗边截断）
+    sideHideTiltDeg: 19,
+    sideHidePeekTiltDeg: 19,
+    sideHideBreathXpx: 1.8,
+
+    // 顶部倒挂探头：绕底框精灵中心 (0.5W, H - 0.5W) 倒挂 180° + 轻柔钟摆微晃
+    topHideBaseDeg: 180,
+    topHideSwayDeg: 2.2,
+    topHideBreathYpx: 1.5,
+
+    // 屏幕行走次级弹性动效（主步态动作由 4 帧 walk_0~3 演绎，这里叠加丝滑 60fps 衔接微起伏与前倾）
+    walkMicroBobPx: 2.6,
+    walkSwayDeg: 1.9,
+    walkLeanForwardDeg: 2.1,
+    walkSquashAmount: 0.018,
   },
 } as const;
 

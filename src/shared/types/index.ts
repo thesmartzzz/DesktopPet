@@ -1,5 +1,8 @@
 // 跨进程共享类型定义
 
+export * from './pet-state.js';
+import type { FacingDirection, PetState, SideHideSide } from './pet-state.js';
+
 export interface Point {
   x: number;
   y: number;
@@ -23,6 +26,8 @@ export interface AppConfig {
     scale: number;
     locked: boolean;
     edge: EdgeSide;
+    sideHidden: SideHideSide;
+    facing: FacingDirection;
   };
   settings: {
     alwaysOnTop: boolean;
@@ -33,6 +38,10 @@ export interface AppConfig {
     volume: number;
     petSize: number;
     interactionFrequency: number;
+    autoWalk: boolean;
+    sideHideOnEdge: boolean;
+    walkCrossDisplay: boolean;
+    autoRandomActions: boolean;
   };
   state: {
     muted: boolean;
@@ -42,6 +51,14 @@ export interface AppConfig {
     lastNormalState: string;
     lastExitNormal: boolean;
   };
+}
+
+export interface PositionPayload {
+  x: number;
+  y: number;
+  displayId: number;
+  dragging: boolean;
+  edge: EdgeSide;
 }
 
 export interface DragStartPayload {
@@ -78,10 +95,18 @@ export interface FullscreenEvent {
   active: boolean;
 }
 
-export type TrayAction = 
+export type TrayAction =
   | 'toggle-visibility'
   | 'toggle-pause'
   | 'toggle-mute'
   | 'toggle-lock'
+  | 'toggle-side-hide'
+  | 'reset-position'
+  | 'trigger-state'
   | 'open-settings'
   | 'quit';
+
+export interface TrayActionPayload {
+  action: TrayAction;
+  state?: PetState;
+}

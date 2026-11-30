@@ -15,15 +15,26 @@ export const IPC_CHANNELS = {
   WINDOW_SET_CLICK_THROUGH: 'window:set-click-through',
   WINDOW_HIDE: 'window:hide',
   WINDOW_SHOW: 'window:show',
-  
+  WINDOW_MOVE_STEP: 'window:move-step',
+  WINDOW_COMMIT_POSITION: 'window:commit-position',
+  WINDOW_GET_WORK_AREA: 'window:get-work-area',
+  WINDOW_SET_SIDE_HIDE: 'window:set-side-hide',
+  WINDOW_GET_SIDE_HIDE: 'window:get-side-hide',
+  WINDOW_SIDE_HIDE_CHANGED: 'window:side-hide-changed',
+  WINDOW_RESET_POSITION: 'window:reset-position',
+
   // Config
   CONFIG_GET: 'config:get',
   CONFIG_SET: 'config:set',
-  
+  CONFIG_RESET: 'config:reset',
+
+  // Pet actions (cross-window trigger, e.g. Settings → Pet)
+  PET_TRIGGER_STATE: 'pet:trigger-state',
+
   // System (Main → Renderer events)
   SYSTEM_FULLSCREEN_CHANGED: 'system:fullscreen-changed',
   SYSTEM_POWER_EVENT: 'system:power-event',
-  
+
   // Tray
   TRAY_ACTION: 'tray:action',
 

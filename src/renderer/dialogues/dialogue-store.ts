@@ -1,10 +1,16 @@
 import type { Dialogue, DialogueLibrary } from '@shared/types/dialogue';
+import type { PetState } from '@shared/types/index.js';
 import { DialogueLibrarySchema } from '@shared/schemas';
 
 const LIBRARY_URL = './dialogues/dialogues.json';
 
 interface CooldownEntry {
   playedAt: number;
+}
+
+export interface DialoguePickOptions {
+  /** 用户主动交互时若该状态台词全在冷却中，允许忽略冷却保底抽取（仍避开上一条） */
+  ignoreCooldownIfEmpty?: boolean;
 }
 
 export class DialogueStore {
@@ -42,14 +48,26 @@ export class DialogueStore {
     return this.dialogues.length;
   }
 
-  pick(currentState: string, now: Date = new Date()): Dialogue | null {
-    const candidates = this.dialogues.filter((d) => {
-      if (!d.allowedStates.includes(currentState)) return false;
-      if (!isWithinTimeRange(d.timeRange, now)) return false;
-      if (this.isInCooldown(d, now)) return false;
-      if (d.id === this.lastPickedId) return false;
-      return true;
-    });
+  pick(
+    currentState: PetState,
+    now: Date = new Date(),
+    opts: DialoguePickOptions = {},
+  ): Dialogue | null {
+    const stateMatched = this.dialogues.filter(
+      (d) => d.allowedStates.includes(currentState) && isWithinTimeRange(d.timeRange, now),
+    );
+    if (stateMatched.length === 0) return null;
+
+    let candidates = stateMatched.filter(
+      (d) => !this.isInCooldown(d, now) && d.id !== this.lastPickedId,
+    );
+
+    if (candidates.length === 0 && opts.ignoreCooldownIfEmpty) {
+      candidates = stateMatched.filter((d) => d.id !== this.lastPickedId);
+      if (candidates.length === 0) {
+        candidates = stateMatched;
+      }
+    }
 
     if (candidates.length === 0) return null;
 

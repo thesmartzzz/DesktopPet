@@ -14,9 +14,11 @@ export async function openSettingsWindow(): Promise<BrowserWindow> {
   }
 
   settingsWindow = new BrowserWindow({
-    width: 480,
-    height: 560,
-    resizable: false,
+    width: 520,
+    height: 660,
+    minWidth: 460,
+    minHeight: 520,
+    resizable: true,
     minimizable: true,
     maximizable: false,
     skipTaskbar: false,
@@ -29,6 +31,8 @@ export async function openSettingsWindow(): Promise<BrowserWindow> {
       nodeIntegration: false,
       sandbox: true,
       webSecurity: true,
+      allowRunningInsecureContent: false,
+      spellcheck: false,
     },
   });
 

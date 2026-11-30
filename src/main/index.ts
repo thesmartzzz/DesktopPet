@@ -2,9 +2,24 @@ import { app, BrowserWindow, session } from 'electron';
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
-import { createPetWindow, getPetWindow, showPet, hidePet } from './windows/pet-window.js';
+import {
+  createPetWindow,
+  getPetWindow,
+  getSideHideState,
+  setFullscreenHidden,
+  setSideHide,
+  showPet,
+} from './windows/pet-window.js';
 import { registerAllHandlers } from './ipc/router.js';
-import { loadConfig, getConfig, updateConfig } from './persistence/config-store.js';
+import {
+  getConfig,
+  loadConfig,
+  markStartupRunning,
+  onConfigChangeMain,
+  saveConfigSync,
+  updateConfig,
+} from './persistence/config-store.js';
+import { logError, logInfo, logSync, logWarn } from './persistence/logger.js';
 import { installTray, destroyTray } from './tray/index.js';
 import { installPowerMonitor, uninstallPowerMonitor } from './system/power-monitor.js';
 import {
@@ -13,6 +28,8 @@ import {
   setFullscreenWatchEnabled,
 } from './system/fullscreen-watcher.js';
 
+let removeFullscreenConfigWatcher: (() => void) | null = null;
+
 // 单实例锁：必须在 ready 之前调用
 const gotTheLock = app.requestSingleInstanceLock();
 
@@ -20,12 +37,23 @@ if (!gotTheLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    const win = getPetWindow();
-    if (win) {
+    void (async () => {
+      const win = getPetWindow();
+      if (!win || win.isDestroyed()) return;
       if (win.isMinimized()) win.restore();
-      if (!win.isVisible()) win.show();
-      win.focus();
-    }
+
+      const cfg = getConfig();
+      if (cfg.state.hidden) {
+        showPet();
+        await updateConfig({ state: { ...cfg.state, hidden: false } });
+      } else if (!win.isVisible()) {
+        showPet();
+      }
+      if (getSideHideState().mode !== 'none' && !cfg.window.locked) {
+        await setSideHide({ action: 'reveal', animate: true });
+      }
+      logInfo('single-instance', 'Second instance blocked; brought existing pet to front');
+    })();
   });
 }
 
@@ -98,7 +126,7 @@ function setupSecurity(): void {
       callback({});
       return;
     }
-    console.warn('[SECURITY] Blocked external request:', url);
+    logWarn('SECURITY', `Blocked external request: ${url}`);
     callback({ cancel: true });
   });
 }
@@ -106,26 +134,28 @@ function setupSecurity(): void {
 app
   .whenReady()
   .then(async () => {
+    logInfo('app', `Starting XXL Desktop Pet v${app.getVersion()}`);
     setupSecurity();
     await loadConfig();
+    await markStartupRunning();
     registerAllHandlers();
     await createPetWindow();
-
-    const cfg = getConfig();
-    if (cfg.state.hidden) {
-      hidePet();
-    } else {
-      showPet();
-    }
 
     installTray();
     installPowerMonitor();
 
-    startFullscreenWatcher();
+    const cfg = getConfig();
+    startFullscreenWatcher((active) => {
+      setFullscreenHidden(active);
+    });
     setFullscreenWatchEnabled(cfg.settings.autoHideFullscreen);
+
+    removeFullscreenConfigWatcher = onConfigChangeMain((nextCfg) => {
+      setFullscreenWatchEnabled(nextCfg.settings.autoHideFullscreen);
+    });
   })
   .catch((err) => {
-    console.error('[FATAL] app.whenReady failed:', err);
+    logError('FATAL', 'app.whenReady failed', err);
     app.quit();
   });
 
@@ -134,13 +164,24 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
-  const cfg = getConfig();
-  void updateConfig({
-    state: { ...cfg.state, lastExitNormal: true },
-  }).catch((err) => console.error('[shutdown] updateConfig failed:', err));
+  try {
+    const cfg = getConfig();
+    // 同步原子落盘，确保正常退出标记与最新状态不因进程结束丢失
+    saveConfigSync({
+      ...cfg,
+      state: { ...cfg.state, suspended: false, lastExitNormal: true },
+    });
+    logSync('INFO', 'shutdown', 'Clean exit recorded (lastExitNormal=true)');
+  } catch (err) {
+    logSync('ERROR', 'shutdown', 'saveConfigSync failed', err);
+  }
 });
 
 app.on('will-quit', () => {
+  if (removeFullscreenConfigWatcher) {
+    removeFullscreenConfigWatcher();
+    removeFullscreenConfigWatcher = null;
+  }
   stopFullscreenWatcher();
   uninstallPowerMonitor();
   destroyTray();

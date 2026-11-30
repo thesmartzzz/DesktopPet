@@ -20,7 +20,7 @@ export async function createPetRenderer(
         onLoadError: (err) => console.error('[sprite-renderer] load error:', err),
       });
       await renderer.init();
-      const adapter = createNoopAdapter();
+      const adapter = createSpriteBridgeAdapter(renderer);
       return { renderer, adapter, kind: 'sprite' };
     } catch (err) {
       console.error('[create-renderer] sprite init failed:', err);
@@ -84,7 +84,8 @@ function wrapAdapterAsRenderer(adapter: ModelAdapter): PetRenderer {
   };
 }
 
-function createNoopAdapter(): ModelAdapter {
+/** 精灵模式适配器桥：让 DebugPanel 的配饰开关能直接驱动 SVG 道具显隐 */
+function createSpriteBridgeAdapter(renderer: SpriteRenderer): ModelAdapter {
   return {
     async loadModel() {
       void 0;
@@ -98,8 +99,10 @@ function createNoopAdapter(): ModelAdapter {
     setParameter() {
       void 0;
     },
-    setAccessoryVisible() {
-      void 0;
+    setAccessoryVisible(name, visible) {
+      if (name === 'headphone' || name === 'laptop') {
+        renderer.setAccessoryOverride(name, visible);
+      }
     },
     setEyeTracking() {
       void 0;

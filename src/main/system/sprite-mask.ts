@@ -10,8 +10,30 @@ const MASK_WIDTH = 48;
 // alpha 低于该值视为透明
 const ALPHA_SOLID = 24;
 
-// 与 renderer 的 SPRITE_FILES 保持一致；只允许读取这几个文件
-const SPRITE_FILES = new Set(['idle.png', 'smile.png', 'click.png', 'sleep.png', 'drag.png', 'blink.png']);
+// 与 renderer 的 SPRITE_FILES 保持一致；只允许读取白名单内的精灵图文件
+const CORE_SPRITE_FILES = new Set([
+  'idle.png',
+  'smile.png',
+  'click.png',
+  'sleep.png',
+  'drag.png',
+  'blink.png',
+]);
+
+const OPTIONAL_SPRITE_FILES = new Set([
+  'typing.png',
+  'walk.png',
+  'walk_0.png',
+  'walk_1.png',
+  'walk_2.png',
+  'walk_3.png',
+  'peek.png',
+  'think.png',
+  'stretch.png',
+  'happy.png',
+]);
+
+const SPRITE_FILES = new Set([...CORE_SPRITE_FILES, ...OPTIONAL_SPRITE_FILES]);
 
 const cache = new Map<string, SpriteMask>();
 
@@ -26,6 +48,7 @@ function spritePath(file: string): string {
 /**
  * 读取精灵图的 alpha 通道并降采样成"最大值池化"网格。
  * 在主进程用 nativeImage 解码，避免渲染进程对 file:// 图片做 getImageData 时的跨源污染限制。
+ * 可选帧（如 walk_0~3）若文件暂不存在则静默回退到 idle.png 掩码且不缓存，以便后续按需再读。
  */
 export function getSpriteMask(file: string): SpriteMask {
   if (!SPRITE_FILES.has(file)) {
@@ -36,6 +59,10 @@ export function getSpriteMask(file: string): SpriteMask {
 
   const image = nativeImage.createFromPath(spritePath(file));
   if (image.isEmpty()) {
+    if (OPTIONAL_SPRITE_FILES.has(file) && file !== 'idle.png') {
+      const fallback = getSpriteMask('idle.png');
+      return { ...fallback, file };
+    }
     throw new Error(`Sprite not found: ${file}`);
   }
   const { width, height } = image.getSize();

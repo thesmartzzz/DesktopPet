@@ -1,6 +1,7 @@
 import { screen, BrowserWindow } from 'electron';
 import { broadcastCursor } from '../ipc/broadcast.js';
 import { getConfig } from '../persistence/config-store.js';
+import { isFullscreenActive } from './fullscreen-watcher.js';
 
 const TICK_MS = 33;
 const TRACK_RADIUS = 500;
@@ -12,6 +13,7 @@ let lastNy = 0;
 
 function tick(): void {
   if (!targetWindow || targetWindow.isDestroyed() || !targetWindow.isVisible()) return;
+  if (isFullscreenActive()) return;
 
   const cfg = getConfig();
   if (cfg.state.paused || cfg.state.suspended || cfg.state.hidden) return;

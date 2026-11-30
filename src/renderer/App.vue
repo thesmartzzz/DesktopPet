@@ -1,44 +1,88 @@
 <template>
   <SettingsView v-if="viewMode === 'settings'" />
-  <div v-else class="pet-container" :class="edgeClass">
+  <div v-else class="pet-container">
     <div
       ref="petRef"
-      class="pet-placeholder"
-      :class="{ dragging: isDragging, locked: isLocked, paused: isPaused, muted: isMuted, 'is-over': isOver }"
+      class="pet-stage"
+      :class="{
+        dragging: isDragging,
+        locked: isLocked,
+        paused: isPaused,
+        muted: isMuted,
+        'is-over': isOver,
+        'is-side-hidden': isSideHidden,
+      }"
     >
       <PetCanvas
         ref="canvasRef"
         class="pet-canvas-slot"
         :body-direction="bodyDirection"
+        :walk-direction="walkDirection"
+        :side-hide="sideHideState"
         :eye-tracking-enabled="eyeTrackingEnabled"
         :dragging="isDragging"
         :edge="currentEdge"
-        :paused="isPaused || isSuspended"
+        :paused="isPaused || isSuspended || isHidden || isFullscreenHidden"
+        :can-enter-state="canEnterPetState"
         @ready="onAdapterReady"
         @state-change="onStateChange"
-        @hover="isOver = $event"
+        @hover="onPetHoverChange"
         @pose="petPose = $event"
+        @thinking-idea="onThinkingIdea"
       />
-      <DialogueBubble
-        :visible="dialogueVisible && currentDialogue !== null && currentEdge === null"
-        :text="currentDialogue?.text ?? ''"
+      <!-- 头顶零遮挡悬浮快捷状态条（移到桌宠或悬浮条时浮现，点 📌 常驻） -->
+      <FloatingActionBar
+        :visible="actionBarVisible"
+        :current-state="petState"
+        :walking="isWalking"
+        :side-hide="sideHideState"
+        :locked="isLocked"
+        :pinned="actionBarPinned"
+        @select-state="onActionBarSelectState"
+        @toggle-walk="handleWalkToggleFromBar"
+        @side-hide="onActionBarSideHide"
+        @open-settings="onOpenSettings"
+        @toggle-pin="actionBarPinned = !actionBarPinned"
+        @pointer-enter="onActionBarPointerEnter"
+        @pointer-leave="onActionBarPointerLeave"
       />
-      <div class="status">{{ statusText }}</div>
-      <div class="debug">
-        <div>v{{ version }}</div>
-        <div v-if="displayId !== null">display #{{ displayId }}</div>
-        <div v-if="config">
-          {{ Math.round(displayX) }},{{ Math.round(displayY) }} · scale
-          {{ config.window.scale.toFixed(2) }}
-        </div>
-        <div class="badges">
-          <span v-if="isPaused" class="badge badge-pause">paused</span>
-          <span v-if="isMuted" class="badge badge-mute">mute</span>
-          <span v-if="isLocked" class="badge badge-lock">lock</span>
-          <span v-if="isSuspended" class="badge badge-suspend">suspended</span>
-        </div>
-        <div class="hint">
-          {{ isLocked ? 'locked · unlock to drag' : 'drag me · scroll to resize' }}
+      <div
+        class="bubble-slot"
+        :class="{ 'below-pinned-bar': actionBarVisible && !isSideHidden }"
+      >
+        <DialogueBubble
+          :visible="dialogueVisible && currentDialogue !== null"
+          :text="currentDialogue?.text ?? ''"
+          :align="bubbleAlign"
+          :clip-mode="sideHideState.clipMode"
+        />
+      </div>
+      <!-- 常规态极简状态徽章（仅存在特殊系统态时轻提示，无英文调试噪音） -->
+      <div v-if="hasSystemBadges && !showDebug" class="mini-badges">
+        <span v-if="isPaused" class="badge badge-pause">暂停</span>
+        <span v-if="isMuted" class="badge badge-mute">静音</span>
+        <span v-if="isLocked" class="badge badge-lock">锁定</span>
+        <span v-if="isSuspended" class="badge badge-suspend">休眠</span>
+      </div>
+      <!-- 仅显式 ?debug=1 时可见的诊断覆盖层 -->
+      <div v-if="showDebug" class="debug-overlay">
+        <div class="status">{{ statusText }}</div>
+        <div class="debug">
+          <div>v{{ version }} · {{ petState }}</div>
+          <div v-if="displayId !== null">display #{{ displayId }}</div>
+          <div v-if="config">
+            {{ Math.round(displayX) }},{{ Math.round(displayY) }} · scale
+            {{ config.window.scale.toFixed(2) }}
+          </div>
+          <div class="badges">
+            <span v-if="isPaused" class="badge badge-pause">paused</span>
+            <span v-if="isMuted" class="badge badge-mute">mute</span>
+            <span v-if="isLocked" class="badge badge-lock">lock</span>
+            <span v-if="isSuspended" class="badge badge-suspend">suspended</span>
+          </div>
+          <div class="hint">
+            {{ isLocked ? 'locked · unlock to drag' : 'drag me · scroll to resize' }}
+          </div>
         </div>
       </div>
     </div>
@@ -49,8 +93,12 @@
       :adapter-kind="adapterKind"
       :adapter-reason="adapterReason"
       :pose="petPose"
+      :side-hide="sideHideState"
+      :walking="isWalking"
       :get-machine="() => canvasRef?.getMachine() ?? null"
       :get-adapter="() => canvasRef?.getAdapter() ?? null"
+      :on-side-hide-action="handleSideHideAction"
+      :on-walk-toggle="handleWalkToggle"
     />
   </div>
 </template>
@@ -58,66 +106,56 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref, computed, watch } from 'vue';
 import { useWindowDrag } from './interactions/use-window-drag';
+import { WalkController } from './interactions/walk-controller';
 import { useSound } from './audio/use-sound';
 import PetCanvas from './components/PetCanvas.vue';
 import DebugPanel from './components/DebugPanel.vue';
+import FloatingActionBar from './components/FloatingActionBar.vue';
 import SettingsView from './components/SettingsView.vue';
-import DialogueBubble from './components/DialogueBubble.vue';
+import DialogueBubble, { type BubbleAlign } from './components/DialogueBubble.vue';
 import { getDialogueStore } from './dialogues/dialogue-store';
-import { DialogueScheduler } from './dialogues/scheduler';
-import type { AppConfig, EdgeSide } from '../shared/types';
-import type { PetState, StateChange } from './state/pet-state-machine';
+import { AutonomousBehaviorScheduler } from './state/autonomous-scheduler';
+import type {
+  AppConfig,
+  EdgeSide,
+  PetState,
+  SideHideAction,
+  SideHideEdge,
+  SideHideState,
+  TrayAction,
+} from '@shared/types/index.js';
+import type { StateChange, StateReason } from './state/pet-state-machine';
 import type { RendererKind } from './render/pet-renderer';
 import { NEUTRAL_POSE, type SpritePose } from './anim/pose-controller';
 import type { Dialogue } from '@shared/types/dialogue';
+import type { WalkDirection } from './render/pet-props-svg';
 
 const viewMode = new URLSearchParams(window.location.search).get('view');
 const sound = useSound();
 
-// 光标是否停在角色身上（由 PetCanvas 的命中测试给出），决定悬停层的显示
+const CLICK_THROTTLE_MS = 1200;
+const DOUBLE_CLICK_WINDOW_MS = 2000;
+const SIDE_HIDE_RETREAT_DELAY_MS = 450;
+const ACTION_BAR_HIDE_DELAY_MS = 700;
+
+const DEFAULT_SIDE_HIDE: SideHideState = {
+  side: null,
+  mode: 'none',
+  clipMode: 'window',
+  clipOffsetPx: 0,
+  clipOffsetYPx: 0,
+  animating: false,
+};
+
 const isOver = ref(false);
+const isOverActionBar = ref(false);
+const actionBarHoverOpen = ref(false);
+const actionBarPinned = ref(false);
 const petPose = ref<SpritePose>({ ...NEUTRAL_POSE });
 const currentDialogue = ref<Dialogue | null>(null);
 const dialogueVisible = ref(false);
 let dialogueTimer: ReturnType<typeof setTimeout> | null = null;
 const dialogueStore = getDialogueStore();
-let scheduler: DialogueScheduler | null = null;
-
-function clearDialogueTimer(): void {
-  if (dialogueTimer) {
-    clearTimeout(dialogueTimer);
-    dialogueTimer = null;
-  }
-}
-
-function hideDialogue(): void {
-  clearDialogueTimer();
-  dialogueVisible.value = false;
-}
-
-function showDialogueForState(state: PetState): void {
-  if (isPaused.value || isSuspended.value || isHidden.value) return;
-  if (isDragging.value) return;
-  if (currentEdge.value !== null) return;
-  const picked = dialogueStore.pick(state);
-  if (!picked) return;
-  clearDialogueTimer();
-  currentDialogue.value = picked;
-  dialogueVisible.value = true;
-  if (picked.sound === 'notification') sound.play('notification');
-  const durationMs = Math.min(6000, Math.max(3000, picked.text.length * 220));
-  dialogueTimer = setTimeout(() => {
-    dialogueVisible.value = false;
-  }, durationMs);
-}
-
-function canTickScheduler(): boolean {
-  if (!config.value) return false;
-  if (isPaused.value || isSuspended.value || isHidden.value) return false;
-  if (isDragging.value) return false;
-  if (petState.value !== 'idle') return false;
-  return true;
-}
 
 const petRef = ref<HTMLElement | null>(null);
 const canvasRef = ref<InstanceType<typeof PetCanvas> | null>(null);
@@ -125,59 +163,53 @@ const version = ref('?.?.?');
 const config = ref<AppConfig | null>(null);
 const clickCount = ref(0);
 const isDragging = ref(false);
+const isFullscreenHidden = ref(false);
 const livePosition = ref<{ x: number; y: number; displayId: number } | null>(null);
 const petState = ref<PetState>('idle');
 const petHistory = ref<StateChange[]>([]);
 const adapterKind = ref<RendererKind | null>(null);
 const adapterReason = ref<string>('');
+const sideHideState = ref<SideHideState>({ ...DEFAULT_SIDE_HIDE });
+const walkDirection = ref<WalkDirection | null>(null);
 
+let behaviorScheduler: AutonomousBehaviorScheduler | null = null;
+let walkController: WalkController | null = null;
+let sideHideRetreatTimer: ReturnType<typeof setTimeout> | null = null;
+let actionBarHideTimer: ReturnType<typeof setTimeout> | null = null;
+let lastClickHandledAt = 0;
+let recentClickAts: number[] = [];
+/** 防止进入侧边/顶部隐藏 IPC 在途期间重复触发 */
+let sideHideBusy = false;
+
+// 仅在 URL 显式传入 ?debug 或 ?debug=1 时展示调试大面板（pnpm dev 默认隐藏，不挡桌宠）
 const showDebug = computed(() => {
   const params = new URLSearchParams(window.location.search);
-  return params.has('debug') || params.get('debug') === '1' || import.meta.env.DEV;
+  return params.has('debug') && params.get('debug') !== '0';
 });
-
-function onAdapterReady(payload: { kind: RendererKind; reason: string }): void {
-  adapterKind.value = payload.kind;
-  adapterReason.value = payload.reason;
-}
-
-function onStateChange(payload: { current: PetState; history: StateChange[] }): void {
-  const prev = petState.value;
-  petState.value = payload.current;
-  petHistory.value = payload.history;
-  if (payload.current === prev) return;
-
-  const last = payload.history[payload.history.length - 1];
-  const reason = last?.reason;
-  if (reason === 'user' || reason === 'drag-start' || reason === 'debug') {
-    hideDialogue();
-  }
-
-  switch (payload.current) {
-    case 'observing':
-      sound.play('pop');
-      if (reason === 'user') showDialogueForState('observing');
-      break;
-    case 'peeking':
-      sound.play('peek');
-      break;
-    case 'listeningMusic':
-      sound.play('headphones');
-      break;
-    case 'typing':
-      sound.play('typing');
-      break;
-    case 'yawning':
-      sound.play('yawn');
-      break;
-  }
-}
 
 const isLocked = computed(() => config.value?.window.locked ?? false);
 const isPaused = computed(() => config.value?.state.paused ?? false);
 const isMuted = computed(() => config.value?.state.muted ?? false);
 const isSuspended = computed(() => config.value?.state.suspended ?? false);
 const isHidden = computed(() => config.value?.state.hidden ?? false);
+const isSideHidden = computed(
+  () => sideHideState.value.mode !== 'none' && sideHideState.value.side !== null,
+);
+const isWalking = computed(() => petState.value === 'walking');
+const hasSystemBadges = computed(
+  () => isPaused.value || isMuted.value || isLocked.value || isSuspended.value,
+);
+
+const actionBarVisible = computed(() => {
+  if (isDragging.value || !canActNow()) return false;
+  if (actionBarPinned.value) return true;
+  // 非固定态：常规模式下若正在弹台词气泡且光标不在悬浮条上，先让位给气泡避免重叠
+  if (dialogueVisible.value && !isOverActionBar.value && !isSideHidden.value) {
+    return false;
+  }
+  return actionBarHoverOpen.value;
+});
+
 const displayId = computed(
   () => livePosition.value?.displayId ?? config.value?.window.displayId ?? null,
 );
@@ -191,12 +223,20 @@ const currentEdge = computed<EdgeSide>(() => {
   if (isDragging.value) return null;
   return config.value?.window.edge ?? null;
 });
-const edgeClass = computed(() => (currentEdge.value ? `edge-${currentEdge.value}` : ''));
 const bodyDirection = computed<'left' | 'right' | 'front'>(() => {
+  if (isSideHidden.value && sideHideState.value.side) {
+    if (sideHideState.value.side === 'top') return 'front';
+    return sideHideState.value.side === 'left' ? 'right' : 'left';
+  }
   const edge = config.value?.window.edge;
   if (edge === 'left') return 'right';
   if (edge === 'right') return 'left';
-  return 'front';
+  return config.value?.window.facing ?? 'front';
+});
+const bubbleAlign = computed<BubbleAlign>(() => {
+  if (!isSideHidden.value || !sideHideState.value.side) return 'center';
+  if (sideHideState.value.side === 'top') return 'top-edge';
+  return sideHideState.value.side === 'left' ? 'left-edge' : 'right-edge';
 });
 const eyeTrackingEnabled = computed(() => config.value?.settings.eyeTracking ?? true);
 const statusText = computed(() => {
@@ -205,39 +245,612 @@ const statusText = computed(() => {
   return `Ready · clicks ${clickCount.value}`;
 });
 
-const CLICK_CANDIDATES: PetState[] = [
-  'observing',
+// ---- 头顶悬浮条显隐协调 ------------------------------------------------
+
+function clearActionBarHideTimer(): void {
+  if (actionBarHideTimer) {
+    clearTimeout(actionBarHideTimer);
+    actionBarHideTimer = null;
+  }
+}
+
+function scheduleActionBarHide(): void {
+  clearActionBarHideTimer();
+  if (actionBarPinned.value) return;
+  actionBarHideTimer = setTimeout(() => {
+    actionBarHideTimer = null;
+    if (!isOver.value && !isOverActionBar.value) {
+      actionBarHoverOpen.value = false;
+    }
+  }, ACTION_BAR_HIDE_DELAY_MS);
+}
+
+function onActionBarPointerEnter(): void {
+  isOverActionBar.value = true;
+  clearActionBarHideTimer();
+  clearSideHideRetreatTimer();
+  actionBarHoverOpen.value = true;
+}
+
+function onActionBarPointerLeave(): void {
+  isOverActionBar.value = false;
+  if (!isOver.value) {
+    scheduleActionBarHide();
+    scheduleSideHideRetreatIfNeeded();
+  }
+}
+
+function onActionBarSelectState(state: PetState): void {
+  behaviorScheduler?.notifyUserInteraction();
+  sound.play('click');
+  triggerStateFromExternal(state, 'user');
+}
+
+function handleWalkToggleFromBar(): void {
+  behaviorScheduler?.notifyUserInteraction();
+  sound.play('click');
+  const machine = canvasRef.value?.getMachine();
+  if (!machine) return;
+  if (petState.value === 'walking') {
+    walkController?.stop(true);
+    walkDirection.value = null;
+    machine.forceState('idle', 'user');
+  } else {
+    startWalkingState('user');
+  }
+}
+
+function onActionBarSideHide(target: 'left' | 'right' | 'top' | 'reveal'): void {
+  behaviorScheduler?.notifyUserInteraction();
+  sound.play('click');
+  if (target === 'reveal') {
+    void revealFromSideHide('observing', 'user');
+  } else {
+    void enterSideHide(target, 'user');
+  }
+}
+
+function onOpenSettings(): void {
+  sound.play('click');
+  void window.xxl.openSettings().catch((err) => {
+    console.warn('[XXL] openSettings failed:', err);
+  });
+}
+
+// ---- 气泡与音频辅助 ----------------------------------------------------
+
+function clearDialogueTimer(): void {
+  if (dialogueTimer) {
+    clearTimeout(dialogueTimer);
+    dialogueTimer = null;
+  }
+}
+
+function hideDialogue(): void {
+  clearDialogueTimer();
+  dialogueVisible.value = false;
+}
+
+function canActNow(): boolean {
+  if (!config.value) return false;
+  if (isPaused.value || isSuspended.value || isHidden.value || isFullscreenHidden.value) {
+    return false;
+  }
+  if (isDragging.value) return false;
+  return true;
+}
+
+function showDialogueForState(
+  state: PetState,
+  opts: { ignoreCooldownIfEmpty?: boolean; playNotification?: boolean } = {},
+): void {
+  if (!canActNow()) return;
+  const picked = dialogueStore.pick(state, new Date(), {
+    ignoreCooldownIfEmpty: opts.ignoreCooldownIfEmpty,
+  });
+  if (!picked) return;
+  clearDialogueTimer();
+  currentDialogue.value = picked;
+  dialogueVisible.value = true;
+  if (opts.playNotification !== false && picked.sound === 'notification') {
+    sound.play('notification');
+  }
+  const durationMs = Math.min(6000, Math.max(2800, picked.text.length * 220));
+  dialogueTimer = setTimeout(() => {
+    dialogueVisible.value = false;
+  }, durationMs);
+}
+
+// ---- 侧边 / 顶部倒挂隐藏（约 2/3 脑袋探出）三段交互 ---------------------
+
+function clearSideHideRetreatTimer(): void {
+  if (sideHideRetreatTimer) {
+    clearTimeout(sideHideRetreatTimer);
+    sideHideRetreatTimer = null;
+  }
+}
+
+function scheduleSideHideRetreatIfNeeded(): void {
+  if (sideHideState.value.mode !== 'peeking' || isDragging.value) return;
+  if (isOver.value || isOverActionBar.value) return;
+  clearSideHideRetreatTimer();
+  sideHideRetreatTimer = setTimeout(() => {
+    sideHideRetreatTimer = null;
+    if (
+      isOver.value ||
+      isOverActionBar.value ||
+      isDragging.value ||
+      sideHideState.value.mode !== 'peeking'
+    ) {
+      return;
+    }
+    void window.xxl
+      .setSideHide({ action: 'enter', side: sideHideState.value.side ?? undefined, animate: true })
+      .then((next) => {
+        if (!isSideHidden.value || isDragging.value) return;
+        sideHideState.value = next;
+      })
+      .catch(() => void 0);
+  }, SIDE_HIDE_RETREAT_DELAY_MS);
+}
+
+async function applySideHideStateFromMain(next: SideHideState): Promise<void> {
+  sideHideState.value = next;
+  const machine = canvasRef.value?.getMachine();
+  if (next.mode !== 'none' && next.side) {
+    walkController?.stop(false);
+    walkDirection.value = null;
+    if (machine && !isDragging.value && machine.getState() !== 'sideHiding') {
+      machine.forceState('sideHiding', 'system');
+    }
+  } else {
+    clearSideHideRetreatTimer();
+    behaviorScheduler?.cancelAutoRevealFromSideHide();
+    if (machine && machine.getState() === 'sideHiding') {
+      machine.forceState('idle', 'system');
+    }
+  }
+}
+
+async function enterSideHide(
+  side?: SideHideEdge,
+  origin: 'user' | 'autonomous' | 'debug' = 'user',
+): Promise<void> {
+  const fallbackFromRejected = (): void => {
+    const machine = canvasRef.value?.getMachine();
+    if (machine && (machine.getState() === 'walking' || machine.getState() === 'sideHiding')) {
+      machine.forceState('idle', 'system');
+    }
+  };
+
+  if (sideHideBusy || isDragging.value || isLocked.value || !canActNow()) {
+    fallbackFromRejected();
+    return;
+  }
+  sideHideBusy = true;
+  clearSideHideRetreatTimer();
+  walkController?.stop(false);
+  walkDirection.value = null;
+  try {
+    const next = await window.xxl.setSideHide({
+      action: 'enter',
+      side,
+      animate: true,
+    });
+    await applySideHideStateFromMain(next);
+    if (next.mode === 'none') {
+      fallbackFromRejected();
+    } else if (origin === 'autonomous') {
+      behaviorScheduler?.scheduleAutoRevealFromSideHide();
+    }
+  } catch (err) {
+    console.warn('[XXL] enterSideHide failed:', err);
+    fallbackFromRejected();
+  } finally {
+    sideHideBusy = false;
+  }
+}
+
+async function revealFromSideHide(
+  nextState: PetState = 'observing',
+  reason: StateReason = 'user',
+): Promise<void> {
+  clearSideHideRetreatTimer();
+  behaviorScheduler?.cancelAutoRevealFromSideHide();
+  if (!isSideHidden.value) return;
+  try {
+    const next = await window.xxl.setSideHide({ action: 'reveal', animate: true });
+    sideHideState.value = next;
+  } catch (err) {
+    console.warn('[XXL] revealFromSideHide failed:', err);
+  }
+  const machine = canvasRef.value?.getMachine();
+  if (machine && nextState !== 'idle') {
+    machine.forceState(nextState, reason);
+  } else if (machine && machine.getState() === 'sideHiding') {
+    machine.forceState('idle', reason);
+  }
+}
+
+function handleSideHideAction(action: SideHideAction, side?: SideHideEdge): void {
+  clearSideHideRetreatTimer();
+  behaviorScheduler?.cancelAutoRevealFromSideHide();
+  if (action === 'enter') {
+    void enterSideHide(side, 'debug');
+    return;
+  }
+  void window.xxl
+    .setSideHide({ action, side, animate: true })
+    .then((next) => applySideHideStateFromMain(next))
+    .catch((err) => console.warn('[XXL] setSideHide failed:', err));
+}
+
+function onPetHoverChange(over: boolean): void {
+  isOver.value = over;
+
+  if (over) {
+    clearActionBarHideTimer();
+    actionBarHoverOpen.value = true;
+  } else if (!isOverActionBar.value) {
+    scheduleActionBarHide();
+  }
+
+  if (!isSideHidden.value || isDragging.value || !canActNow()) return;
+
+  if (over) {
+    clearSideHideRetreatTimer();
+    if (sideHideState.value.mode === 'hidden') {
+      void window.xxl
+        .setSideHide({ action: 'peek', side: sideHideState.value.side ?? undefined, animate: true })
+        .then((next) => {
+          if (!isSideHidden.value || isDragging.value) return;
+          sideHideState.value = next;
+          if (next.mode === 'peeking') {
+            sound.play('peek');
+            showDialogueForState('sideHiding', {
+              ignoreCooldownIfEmpty: true,
+              playNotification: false,
+            });
+          }
+        })
+        .catch(() => void 0);
+    }
+  } else {
+    scheduleSideHideRetreatIfNeeded();
+  }
+}
+
+// ---- 行走与状态机联动 --------------------------------------------------
+
+function canEnterPetState(target: PetState, reason: StateReason): boolean {
+  if (target === 'walking') {
+    if (isLocked.value || isSideHidden.value) return false;
+    if (reason === 'random' && config.value && !config.value.settings.autoWalk) return false;
+  }
+  if (target === 'sideHiding') {
+    if (isLocked.value) return false;
+  }
+  return true;
+}
+
+function startWalkingState(reason: StateReason): void {
+  const machine = canvasRef.value?.getMachine();
+  if (!machine || !canActNow() || isLocked.value) return;
+
+  const begin = (): void => {
+    const ok =
+      reason === 'random'
+        ? machine.requestState('walking', reason)
+        : machine.forceState('walking', reason);
+    if (!ok) return;
+    if (!walkController?.start()) {
+      machine.forceState('idle', 'system');
+    }
+  };
+
+  if (isSideHidden.value) {
+    void revealFromSideHide('idle', 'system').then(begin);
+  } else {
+    begin();
+  }
+}
+
+function handleWalkToggle(): void {
+  const machine = canvasRef.value?.getMachine();
+  if (!machine) return;
+  if (petState.value === 'walking') {
+    walkController?.stop(true);
+    walkDirection.value = null;
+    machine.forceState('idle', 'debug');
+  } else {
+    startWalkingState('debug');
+  }
+}
+
+function triggerStateFromExternal(target: PetState, reason: StateReason): void {
+  const machine = canvasRef.value?.getMachine();
+  if (!machine) return;
+  if (target === 'sideHiding') {
+    void enterSideHide(undefined, reason === 'random' ? 'autonomous' : 'user');
+    return;
+  }
+  if (target === 'walking') {
+    startWalkingState(reason);
+    return;
+  }
+  const run = (): void => {
+    if (reason === 'random') {
+      machine.requestState(target, reason);
+    } else {
+      machine.forceState(target, reason);
+    }
+  };
+  if (isSideHidden.value) {
+    void revealFromSideHide('idle', 'system').then(run);
+  } else {
+    run();
+  }
+}
+
+function onAdapterReady(payload: { kind: RendererKind; reason: string }): void {
+  adapterKind.value = payload.kind;
+  adapterReason.value = payload.reason;
+}
+
+const LONG_SOUND_STATES: ReadonlySet<PetState> = new Set([
+  'typing',
   'listeningMusic',
   'yawning',
-  'typing',
-  'peeking',
-];
+  'sleeping',
+]);
 
-let lastClickPick: PetState | null = null;
+let debugProviderAttached = false;
 
-function pickRandomClickState(): PetState {
-  const pool = CLICK_CANDIDATES.filter((s) => s !== lastClickPick);
-  const candidates = pool.length > 0 ? pool : CLICK_CANDIDATES;
-  const idx = Math.floor(Math.random() * candidates.length);
-  const pick = candidates[idx] ?? 'observing';
-  lastClickPick = pick;
-  return pick;
+function attachDebugInfoProvider(): void {
+  if (debugProviderAttached) return;
+  const machine = canvasRef.value?.getMachine();
+  if (!machine || !behaviorScheduler) return;
+  machine.setDebugInfoProvider(() => {
+    const st = behaviorScheduler?.getStatus();
+    if (!st) return {};
+    return {
+      nextRandomInMs:
+        st.nextActionAt !== null ? Math.max(0, st.nextActionAt - Date.now()) : undefined,
+      recentRandom: st.recentRandom,
+    };
+  });
+  debugProviderAttached = true;
+}
+
+function onStateChange(payload: { current: PetState; history: StateChange[] }): void {
+  attachDebugInfoProvider();
+  const prev = petState.value;
+  petState.value = payload.current;
+  petHistory.value = payload.history;
+  if (payload.current === prev) return;
+
+  const last = payload.history[payload.history.length - 1];
+  const reason: StateReason = last?.reason ?? 'system';
+
+  if (prev === 'walking' && walkController?.isWalking()) {
+    walkController.stop(true);
+    walkDirection.value = null;
+  }
+  if (LONG_SOUND_STATES.has(prev)) {
+    sound.stop(180);
+  }
+
+  let awaitingRevealForWalk = false;
+  if (payload.current === 'sideHiding' && !isSideHidden.value && !sideHideBusy) {
+    if (isLocked.value || !canActNow()) {
+      canvasRef.value?.getMachine()?.forceState('idle', 'system');
+      return;
+    }
+    void enterSideHide(undefined, reason === 'random' ? 'autonomous' : 'debug');
+  } else if (
+    prev === 'sideHiding' &&
+    payload.current !== 'dragging' &&
+    isSideHidden.value &&
+    reason === 'debug'
+  ) {
+    if (isLocked.value) {
+      canvasRef.value?.getMachine()?.forceState('sideHiding', 'system');
+      return;
+    }
+    const targetAfterReveal = payload.current;
+    if (targetAfterReveal === 'walking') {
+      awaitingRevealForWalk = true;
+    }
+    void window.xxl
+      .setSideHide({ action: 'reveal', animate: true })
+      .then((next) => {
+        sideHideState.value = next;
+        const machine = canvasRef.value?.getMachine();
+        if (!machine) return;
+        if (next.mode !== 'none') {
+          machine.forceState('sideHiding', 'system');
+          return;
+        }
+        if (targetAfterReveal === 'walking' && machine.getState() === 'walking') {
+          if (!walkController?.start()) {
+            machine.forceState('idle', 'system');
+          }
+        }
+      })
+      .catch(() => {
+        if (targetAfterReveal === 'walking') {
+          const machine = canvasRef.value?.getMachine();
+          if (machine?.getState() === 'walking') {
+            machine.forceState('idle', 'system');
+          }
+        }
+      });
+  }
+
+  if (payload.current === 'walking' && !awaitingRevealForWalk && !walkController?.isWalking()) {
+    if (!walkController?.start()) {
+      canvasRef.value?.getMachine()?.forceState('idle', 'system');
+      return;
+    }
+  }
+
+  if (reason === 'drag-start') {
+    hideDialogue();
+    return;
+  }
+  if (reason === 'user' || reason === 'debug') {
+    hideDialogue();
+  }
+
+  const isDirect = reason === 'user' || reason === 'debug' || reason === 'chain';
+  const maybeSpeak = (state: PetState, chance: number, playNotification = false): void => {
+    if (isDirect || Math.random() < chance) {
+      showDialogueForState(state, {
+        ignoreCooldownIfEmpty: isDirect,
+        playNotification,
+      });
+    }
+  };
+
+  switch (payload.current) {
+    case 'observing':
+      // 用户单击已在 handlePetClick 播放单声温润 click，避免 click + pop + notification 叠响
+      if (reason !== 'user') sound.play('pop');
+      maybeSpeak('observing', 0.65, false);
+      break;
+    case 'happy':
+      sound.play('pop');
+      maybeSpeak('happy', 1.0, false);
+      break;
+    case 'peeking':
+      sound.play('peek');
+      maybeSpeak('peeking', 0.6, false);
+      break;
+    case 'sideHiding':
+      sound.play('peek');
+      maybeSpeak('sideHiding', 0.6, false);
+      break;
+    case 'walking':
+      if (reason !== 'user') sound.play('peek');
+      maybeSpeak('walking', 0.55, false);
+      break;
+    case 'listeningMusic':
+      sound.play('headphones');
+      maybeSpeak('listeningMusic', 0.68, false);
+      break;
+    case 'typing':
+      sound.play('typing');
+      maybeSpeak('typing', 0.72, false);
+      break;
+    case 'thinking':
+      maybeSpeak('thinking', 0.65, reason !== 'user');
+      break;
+    case 'stretching':
+      if (reason !== 'user') sound.play('pop');
+      maybeSpeak('stretching', 0.8, false);
+      break;
+    case 'yawning':
+      sound.play('yawn');
+      maybeSpeak('yawning', 0.7, false);
+      break;
+    case 'sleeping':
+      maybeSpeak('sleeping', 0.55, false);
+      break;
+  }
+}
+
+function onThinkingIdea(): void {
+  if (petState.value !== 'thinking') return;
+  sound.play('pop');
+  showDialogueForState('thinking', {
+    ignoreCooldownIfEmpty: true,
+    playNotification: false,
+  });
+}
+
+// ---- 单击节流 + 连击摸头彩蛋 + 单声温润音效 + 拖拽绑定 -----------------
+
+function handlePetClick(): void {
+  clickCount.value += 1;
+  behaviorScheduler?.notifyUserInteraction();
+  canvasRef.value?.triggerClickBounce();
+
+  const machine = canvasRef.value?.getMachine();
+  if (!machine || !canActNow()) return;
+
+  // 1. 侧边/顶部倒挂探头中单击：平滑滑回桌面（仅一声柔和点击音）
+  if (isSideHidden.value) {
+    sound.play('click');
+    void revealFromSideHide('observing', 'user');
+    return;
+  }
+
+  // 2. 行走中单击：立刻停步注视用户
+  if (petState.value === 'walking') {
+    walkController?.stop(true);
+    walkDirection.value = null;
+    sound.play('click');
+    machine.forceState('observing', 'user');
+    return;
+  }
+
+  // 3. 深睡打盹中单击：惊醒并弹台词
+  if (petState.value === 'sleeping') {
+    sound.play('click');
+    machine.forceState('observing', 'user');
+    showDialogueForState('sleeping', {
+      ignoreCooldownIfEmpty: true,
+      playNotification: false,
+    });
+    return;
+  }
+
+  const now = Date.now();
+  recentClickAts = recentClickAts.filter((ts) => now - ts <= DOUBLE_CLICK_WINDOW_MS);
+  recentClickAts.push(now);
+
+  // 4. 2 秒内连击 >= 2 次：触发开心摸头彩蛋（仅由 onStateChange 播放一次柔和 pop，不叠响）
+  if (recentClickAts.length >= 2 && petState.value !== 'happy') {
+    lastClickHandledAt = now;
+    recentClickAts = [];
+    machine.forceState('happy', 'user');
+    return;
+  }
+
+  // 5. 常规单击：播放单声温润 click，1.2s 节流避免动作反复重启
+  sound.play('click');
+  if (now - lastClickHandledAt < CLICK_THROTTLE_MS) return;
+  lastClickHandledAt = now;
+
+  if (petState.value === 'observing') {
+    showDialogueForState('observing', {
+      ignoreCooldownIfEmpty: true,
+      playNotification: false,
+    });
+    return;
+  }
+  machine.forceState('observing', 'user');
 }
 
 useWindowDrag(() => petRef.value, {
-  onClick: () => {
-    clickCount.value += 1;
-    sound.play('click');
-    hideDialogue();
-    canvasRef.value?.triggerClickBounce();
-    const pick = pickRandomClickState();
-    canvasRef.value?.getMachine()?.forceState(pick, 'user');
-  },
+  onClick: handlePetClick,
   isLocked: () => isLocked.value,
   onDragChange: (v) => {
     isDragging.value = v;
-    sound.play(v ? 'drag-start' : 'drag-drop');
-    if (v) hideDialogue();
+    behaviorScheduler?.notifyUserInteraction();
+    if (v) {
+      clearSideHideRetreatTimer();
+      clearActionBarHideTimer();
+      actionBarHoverOpen.value = false;
+      behaviorScheduler?.cancelAutoRevealFromSideHide();
+      walkController?.stop(false);
+      walkDirection.value = null;
+      sound.stop(80);
+      hideDialogue();
+      sound.play('drag-start');
+    } else {
+      sound.play('drag-drop');
+    }
   },
 });
 
@@ -266,8 +879,12 @@ async function onWheel(e: WheelEvent): Promise<void> {
 let unsubConfig: (() => void) | null = null;
 let unsubPos: (() => void) | null = null;
 let unsubPower: (() => void) | null = null;
+let unsubFullscreen: (() => void) | null = null;
+let unsubSideHide: (() => void) | null = null;
+let unsubTrayAction: (() => void) | null = null;
 
 onMounted(async () => {
+  if (viewMode === 'settings') return;
   try {
     const ping = await window.xxl.ping();
     if (!ping.pong) throw new Error('ping failed');
@@ -275,9 +892,41 @@ onMounted(async () => {
     await refreshConfig();
     window.addEventListener('wheel', onWheel, { passive: true });
 
+    try {
+      const initialSideHide = await window.xxl.getSideHide();
+      await applySideHideStateFromMain(initialSideHide);
+    } catch (err) {
+      console.warn('[XXL] getSideHide unavailable:', err);
+    }
+
+    walkController = new WalkController({
+      getConfig: () => config.value,
+      canContinue: () => canActNow() && !isLocked.value && !isSideHidden.value,
+      onDirectionChange: (dir) => {
+        walkDirection.value = dir;
+      },
+      onRequestSideHide: (side) => {
+        void enterSideHide(side, 'autonomous');
+      },
+      onFinish: (reason) => {
+        walkDirection.value = null;
+        const machine = canvasRef.value?.getMachine();
+        if (reason !== 'side-hide' && machine?.getState() === 'walking') {
+          machine.forceState('idle', 'timeout');
+        }
+      },
+    });
+
     unsubConfig = window.xxl.onConfigChanged((next) => {
       config.value = next;
+      behaviorScheduler?.onConfigUpdated(next);
+      if (next.window.locked && walkController?.isWalking()) {
+        walkController.stop(true);
+        walkDirection.value = null;
+        canvasRef.value?.getMachine()?.forceState('idle', 'system');
+      }
     });
+
     unsubPos = window.xxl.onPositionUpdate((payload) => {
       if (payload.dragging) {
         livePosition.value = { x: payload.x, y: payload.y, displayId: payload.displayId };
@@ -285,32 +934,114 @@ onMounted(async () => {
         livePosition.value = null;
       }
     });
+
     unsubPower = window.xxl.onPowerEvent((type) => {
-      if (type === 'lock' || type === 'suspend') hideDialogue();
+      if (type === 'lock' || type === 'suspend') {
+        walkController?.stop(false);
+        walkDirection.value = null;
+        const machine = canvasRef.value?.getMachine();
+        if (machine?.getState() === 'walking') {
+          machine.forceState('idle', 'system');
+        }
+        sound.stop(100);
+        hideDialogue();
+      }
+    });
+
+    unsubFullscreen = window.xxl.onFullscreenChanged((active) => {
+      isFullscreenHidden.value = active;
+      if (active) {
+        walkController?.stop(false);
+        walkDirection.value = null;
+        const machine = canvasRef.value?.getMachine();
+        if (machine?.getState() === 'walking') {
+          machine.forceState('idle', 'system');
+        }
+        sound.stop(120);
+        hideDialogue();
+      }
+    });
+
+    unsubSideHide = window.xxl.onSideHideChanged((next) => {
+      void applySideHideStateFromMain(next);
+    });
+
+    unsubTrayAction = window.xxl.onTrayAction((action: TrayAction, state?: PetState) => {
+      if (action === 'trigger-state' && state) {
+        behaviorScheduler?.notifyUserInteraction();
+        triggerStateFromExternal(state, 'user');
+      } else if (action === 'reset-position') {
+        walkController?.stop(false);
+        walkDirection.value = null;
+        const machine = canvasRef.value?.getMachine();
+        if (machine?.getState() === 'walking') {
+          machine.forceState('idle', 'system');
+        }
+        hideDialogue();
+      }
     });
 
     await dialogueStore.load();
-    scheduler = new DialogueScheduler({
-      canTick: canTickScheduler,
-      onTick: () => {
-        if (!canTickScheduler()) return;
-        showDialogueForState(petState.value);
+    behaviorScheduler = new AutonomousBehaviorScheduler({
+      getConfig: () => config.value,
+      getMachine: () => canvasRef.value?.getMachine() ?? null,
+      canAct: canActNow,
+      isSideHidden: () => isSideHidden.value,
+      onTriggerAutonomousState: (picked) => {
+        triggerStateFromExternal(picked, 'random');
+      },
+      onTriggerIdleDialogue: () => {
+        showDialogueForState('idle', { playNotification: true });
+      },
+      onAutoRevealSideHide: () => {
+        void revealFromSideHide('idle', 'timeout');
       },
     });
-    scheduler.start();
+    attachDebugInfoProvider();
+    if (canActNow()) {
+      behaviorScheduler.start();
+    }
   } catch (err) {
     console.error('[XXL] init failed', err);
   }
 });
 
+watch(actionBarVisible, (visible) => {
+  if (!visible) {
+    isOverActionBar.value = false;
+    // 悬浮条隐藏后下一帧立即重检光标穿透，防止空透明区阻塞下层窗口
+    requestAnimationFrame(() => canvasRef.value?.recheckPointer());
+  }
+});
+
 watch(
-  () => [isPaused.value, isSuspended.value, isHidden.value, isDragging.value] as const,
-  ([p, s, h, d]) => {
-    if (p || s || h || d) {
+  () =>
+    [
+      isPaused.value,
+      isSuspended.value,
+      isHidden.value,
+      isFullscreenHidden.value,
+      isDragging.value,
+    ] as const,
+  ([p, s, h, fs, d]) => {
+    if (p || s || h || fs || d) {
       hideDialogue();
-      scheduler?.stop();
+      clearActionBarHideTimer();
+      actionBarHoverOpen.value = false;
+      if (!d) sound.stop(140);
+      if (walkController?.isWalking()) {
+        walkController.stop(!d && !fs);
+        walkDirection.value = null;
+      }
+      if (!d) {
+        const machine = canvasRef.value?.getMachine();
+        if (machine?.getState() === 'walking') {
+          machine.forceState('idle', 'system');
+        }
+      }
+      behaviorScheduler?.stop();
     } else {
-      scheduler?.start();
+      behaviorScheduler?.start();
     }
   },
 );
@@ -318,11 +1049,18 @@ watch(
 onBeforeUnmount(() => {
   window.removeEventListener('wheel', onWheel);
   clearDialogueTimer();
-  scheduler?.stop();
-  scheduler = null;
+  clearSideHideRetreatTimer();
+  clearActionBarHideTimer();
+  walkController?.stop(false);
+  walkController = null;
+  behaviorScheduler?.stop();
+  behaviorScheduler = null;
   unsubConfig?.();
   unsubPos?.();
   unsubPower?.();
+  unsubFullscreen?.();
+  unsubSideHide?.();
+  unsubTrayAction?.();
 });
 </script>
 
@@ -336,17 +1074,14 @@ onBeforeUnmount(() => {
   background: transparent;
 }
 
-.pet-placeholder {
+.pet-stage {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0;
   padding: 0;
   background: transparent;
-  border-radius: 0;
-  backdrop-filter: none;
   border: none;
   cursor: default;
   touch-action: none;
@@ -363,35 +1098,73 @@ onBeforeUnmount(() => {
   height: 100%;
 }
 
-.pet-placeholder.is-over {
+.bubble-slot {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 110;
+  transition: top 0.18s ease;
+}
+
+.bubble-slot.below-pinned-bar {
+  top: 74px;
+}
+
+.pet-stage.is-over {
   cursor: grab;
 }
 
-.pet-placeholder.dragging {
+.pet-stage.is-side-hidden.is-over {
+  cursor: pointer;
+}
+
+.pet-stage.dragging {
   cursor: grabbing;
 }
 
-.pet-placeholder.locked {
+.pet-stage.locked {
   cursor: not-allowed;
 }
 
-.pet-placeholder.paused {
-  filter: grayscale(0.6) brightness(0.75);
+.pet-stage.paused {
+  filter: grayscale(0.6) brightness(0.78);
 }
 
-.pet-placeholder.muted {
-  opacity: 0.85;
+.pet-stage.muted {
+  opacity: 0.92;
 }
 
-.status,
-.debug {
+.mini-badges {
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 4px;
+  pointer-events: none;
+  opacity: 0.72;
+  transition: opacity 0.2s ease;
+}
+
+.pet-stage.is-over .mini-badges {
+  opacity: 1;
+}
+
+.debug-overlay {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
   opacity: 0;
   transition: opacity 0.2s ease;
   pointer-events: none;
+  background: rgba(15, 23, 42, 0.72);
+  padding: 4px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
 }
 
-.pet-placeholder.is-over .status,
-.pet-placeholder.is-over .debug {
+.pet-stage.is-over .debug-overlay {
   opacity: 1;
 }
 
@@ -404,143 +1177,37 @@ onBeforeUnmount(() => {
 }
 
 .badge {
-  padding: 1px 4px;
-  border-radius: 3px;
-  font-size: 8px;
-  font-family: 'Consolas', monospace;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-family: 'PingFang SC', 'Microsoft YaHei', 'Consolas', sans-serif;
+  letter-spacing: 0.3px;
   color: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
 }
 
-.badge-pause { background: rgba(148, 163, 184, 0.7); }
-.badge-mute { background: rgba(100, 116, 139, 0.7); }
-.badge-lock { background: rgba(245, 158, 11, 0.7); }
-.badge-suspend { background: rgba(220, 100, 100, 0.7); }
-
-.pet-container.edge-left .pet-placeholder,
-.pet-container.edge-right .pet-placeholder,
-.pet-container.edge-top .pet-placeholder,
-.pet-container.edge-bottom .pet-placeholder {
-  background: rgba(30, 50, 100, 0.75);
-  border-radius: 12px;
-  border: 2px solid rgba(120, 180, 255, 0.5);
-  padding: 8px;
-}
-
-.pet-container.edge-left .pet-placeholder {
-  border-left: none;
-  border-top-right-radius: 12px;
-  border-bottom-right-radius: 12px;
-  box-shadow: 4px 0 14px rgba(0, 0, 0, 0.4);
-}
-
-.pet-container.edge-right .pet-placeholder {
-  border-right: none;
-  border-top-left-radius: 12px;
-  border-bottom-left-radius: 12px;
-  box-shadow: -4px 0 14px rgba(0, 0, 0, 0.4);
-}
-
-.pet-container.edge-top .pet-placeholder {
-  border-top: none;
-  border-bottom-left-radius: 12px;
-  border-bottom-right-radius: 12px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
-}
-
-.pet-container.edge-bottom .pet-placeholder {
-  border-bottom: none;
-  border-top-left-radius: 12px;
-  border-top-right-radius: 12px;
-  box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.4);
-}
-
-.pet-container.edge-left .debug,
-.pet-container.edge-right .debug,
-.pet-container.edge-top .debug,
-.pet-container.edge-bottom .debug,
-.pet-container.edge-left .status,
-.pet-container.edge-right .status,
-.pet-container.edge-top .status,
-.pet-container.edge-bottom .status {
-  display: none;
-}
-
-.pet-container.edge-left .pet-body,
-.pet-container.edge-right .pet-body {
-  font-size: 18px;
-  letter-spacing: 0;
-}
-
-.pet-container.edge-top .pet-body,
-.pet-container.edge-bottom .pet-body {
-  font-size: 18px;
-}
-
-.pet-container.edge-top .pet-placeholder,
-.pet-container.edge-bottom .pet-placeholder {
-  flex-direction: row;
-  gap: 10px;
-}
-
-.pet-container.edge-top .pet-face,
-.pet-container.edge-bottom .pet-face {
-  margin-bottom: 0;
-}
-
-.pet-face {
-  display: flex;
-  gap: 16px;
-  margin-bottom: 8px;
-}
-
-.eye {
-  width: 12px;
-  height: 12px;
-  background: #fff;
-  border-radius: 50%;
-  animation: blink 3s infinite;
-}
-
-@keyframes blink {
-  0%, 98%, 100% {
-    transform: scaleY(1);
-  }
-  99% {
-    transform: scaleY(0.1);
-  }
-}
-
-.pet-body {
-  font-size: 32px;
-  font-weight: bold;
-  color: #5BA4E5;
-  text-shadow: 
-    -1px -1px 0 #fff,
-    1px -1px 0 #fff,
-    -1px 1px 0 #fff,
-    1px 1px 0 #fff;
-  letter-spacing: 2px;
-}
+.badge-pause { background: rgba(100, 116, 139, 0.85); }
+.badge-mute { background: rgba(71, 85, 105, 0.85); }
+.badge-lock { background: rgba(217, 119, 6, 0.88); }
+.badge-suspend { background: rgba(220, 38, 38, 0.85); }
 
 .status {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.85);
-  margin-top: 4px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.9);
+  text-align: center;
 }
 
 .debug {
   font-size: 10px;
-  color: rgba(255, 255, 255, 0.6);
+  color: rgba(226, 232, 240, 0.78);
   text-align: center;
-  line-height: 1.4;
+  line-height: 1.35;
   font-family: 'Consolas', 'Cascadia Code', 'Courier New', monospace;
 }
 
 .debug .hint {
-  margin-top: 4px;
-  color: rgba(180, 220, 255, 0.7);
+  margin-top: 2px;
+  color: rgba(180, 220, 255, 0.8);
   font-size: 9px;
 }
 </style>

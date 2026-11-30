@@ -12,6 +12,9 @@ files:
   - out/**/*
   - package.json
 
+asarUnpack:
+  - out/renderer/icons/**/*
+
 win:
   target:
     - target: portable

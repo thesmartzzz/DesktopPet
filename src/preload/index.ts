@@ -1,17 +1,23 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { IPC_CHANNELS } from '@shared/constants/channels.js';
-import type { AppConfig, EdgeSide, SpriteMask } from '@shared/types/index.js';
+import type {
+  AppConfig,
+  CommitPositionResult,
+  ConfigResetPayload,
+  PetState,
+  PositionPayload,
+  SetSideHidePayload,
+  SideHideState,
+  SpriteMask,
+  TrayAction,
+  TrayActionPayload,
+  WindowMoveStepPayload,
+  WindowMoveStepResult,
+  WorkAreaInfo,
+} from '@shared/types/index.js';
 import type { AppConfigPartial } from '@shared/schemas/index.js';
 
 type PowerType = 'lock' | 'unlock' | 'suspend' | 'resume';
-
-interface PositionPayload {
-  x: number;
-  y: number;
-  displayId: number;
-  dragging: boolean;
-  edge: EdgeSide;
-}
 
 const api = {
   ping: (): Promise<{ pong: true }> => ipcRenderer.invoke(IPC_CHANNELS.APP_PING),
@@ -20,6 +26,8 @@ const api = {
   getConfig: (): Promise<AppConfig> => ipcRenderer.invoke(IPC_CHANNELS.CONFIG_GET),
   setConfig: (partial: AppConfigPartial): Promise<AppConfig> =>
     ipcRenderer.invoke(IPC_CHANNELS.CONFIG_SET, partial),
+  resetConfig: (opts?: ConfigResetPayload): Promise<AppConfig> =>
+    ipcRenderer.invoke(IPC_CHANNELS.CONFIG_RESET, opts),
 
   dragStart: (x: number, y: number): void =>
     ipcRenderer.send(IPC_CHANNELS.WINDOW_DRAG_START, { x, y }),
@@ -35,6 +43,32 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.WINDOW_SET_CLICK_THROUGH, { ignore }),
   getSpriteMask: (file: string): Promise<SpriteMask> =>
     ipcRenderer.invoke(IPC_CHANNELS.APP_GET_SPRITE_MASK, { file }),
+
+  // 屏幕行走与工作区查询
+  moveStep: (payload: WindowMoveStepPayload): Promise<WindowMoveStepResult> =>
+    ipcRenderer.invoke(IPC_CHANNELS.WINDOW_MOVE_STEP, payload),
+  commitPosition: (): Promise<CommitPositionResult> =>
+    ipcRenderer.invoke(IPC_CHANNELS.WINDOW_COMMIT_POSITION),
+  getWorkArea: (): Promise<WorkAreaInfo> =>
+    ipcRenderer.invoke(IPC_CHANNELS.WINDOW_GET_WORK_AREA),
+
+  // 侧面隐藏探头模式
+  setSideHide: (payload: SetSideHidePayload): Promise<SideHideState> =>
+    ipcRenderer.invoke(IPC_CHANNELS.WINDOW_SET_SIDE_HIDE, payload),
+  getSideHide: (): Promise<SideHideState> =>
+    ipcRenderer.invoke(IPC_CHANNELS.WINDOW_GET_SIDE_HIDE),
+  onSideHideChanged: (cb: (state: SideHideState) => void): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, state: SideHideState): void => {
+      cb(state);
+    };
+    ipcRenderer.on(IPC_CHANNELS.WINDOW_SIDE_HIDE_CHANGED, listener);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.WINDOW_SIDE_HIDE_CHANGED, listener);
+  },
+
+  resetPosition: (): Promise<AppConfig> =>
+    ipcRenderer.invoke(IPC_CHANNELS.WINDOW_RESET_POSITION),
+  triggerState: (state: PetState): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PET_TRIGGER_STATE, { state }),
 
   hide: (): void => ipcRenderer.send(IPC_CHANNELS.WINDOW_HIDE),
   show: (): void => ipcRenderer.send(IPC_CHANNELS.WINDOW_SHOW),
@@ -53,9 +87,9 @@ const api = {
     ipcRenderer.on(IPC_CHANNELS.SYSTEM_POWER_EVENT, listener);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.SYSTEM_POWER_EVENT, listener);
   },
-  onTrayAction: (cb: (action: string) => void): (() => void) => {
-    const listener = (_e: Electron.IpcRendererEvent, payload: { action: string }): void => {
-      cb(payload.action);
+  onTrayAction: (cb: (action: TrayAction, state?: PetState) => void): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, payload: TrayActionPayload): void => {
+      cb(payload.action, payload.state);
     };
     ipcRenderer.on(IPC_CHANNELS.TRAY_ACTION, listener);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.TRAY_ACTION, listener);

@@ -1,3 +1,5 @@
+import type { PetState } from './pet-state.js';
+
 export type DialogueCategory =
   | 'daily'
   | 'coding'
@@ -16,7 +18,7 @@ export interface Dialogue {
   weight: number;
   cooldown: number;
   timeRange: [string, string];
-  allowedStates: string[];
+  allowedStates: PetState[];
   sound: DialogueSound;
   enabled: boolean;
 }

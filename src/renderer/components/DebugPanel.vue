@@ -1,5 +1,5 @@
 <template>
-  <div class="debug-panel" :class="{ collapsed }" data-pet-interactive>
+  <div class="debug-panel" :class="{ collapsed }" data-pet-interactive="1">
     <div class="header" @click="collapsed = !collapsed">
       <span class="dot" :class="stateClass"></span>
       <span class="title">XXL Debug</span>
@@ -8,10 +8,14 @@
     </div>
 
     <div v-if="!collapsed" class="body">
+      <div class="debug-hint">仅 ?debug=1 显示 · 日常切态请用头顶悬浮条</div>
+
       <section class="section">
         <div class="section-title">Adapter</div>
         <div class="adapter-line">
-          <span class="tag" :class="'tag-' + (adapterKind ?? 'unknown')">{{ adapterKind ?? '...' }}</span>
+          <span class="tag" :class="'tag-' + (adapterKind ?? 'unknown')">
+            {{ adapterKind ?? '...' }}
+          </span>
           <span v-if="adapterReason" class="reason">{{ adapterReason }}</span>
         </div>
       </section>
@@ -27,10 +31,10 @@
       </section>
 
       <section class="section">
-        <div class="section-title">States</div>
+        <div class="section-title">States ({{ ALL_PET_STATES.length }})</div>
         <div class="grid">
           <button
-            v-for="s in ALL_STATES"
+            v-for="s in ALL_PET_STATES"
             :key="s"
             class="btn"
             :class="{ active: currentState === s }"
@@ -38,6 +42,46 @@
           >
             {{ s }}
           </button>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-title">Side / Top Hide &amp; Walk</div>
+        <div class="side-meta mono" v-if="sideHide">
+          <span>side: {{ sideHide.side ?? 'none' }}</span>
+          <span>mode: {{ sideHide.mode }}</span>
+          <span>
+            clip: {{ sideHide.clipMode }}({{ sideHide.clipOffsetPx }},{{
+              sideHide.clipOffsetYPx ?? 0
+            }})
+          </span>
+        </div>
+        <div class="grid grid-5">
+          <button class="btn" @click="runSideHide('enter', 'left')">hide L</button>
+          <button class="btn" @click="runSideHide('enter', 'right')">hide R</button>
+          <button class="btn" @click="runSideHide('enter', 'top')">hide T</button>
+          <button class="btn" @click="runSideHide('peek')">peek</button>
+          <button class="btn" @click="runSideHide('reveal')">reveal</button>
+        </div>
+        <div class="walk-row">
+          <button
+            class="btn btn-wide"
+            :class="{ active: walking || currentState === 'walking' }"
+            @click="runWalkToggle"
+          >
+            {{ walking || currentState === 'walking' ? 'Stop Walking' : 'Start Walking' }}
+          </button>
+          <button class="btn" @click="runSideHide('toggle')">toggle hide</button>
+        </div>
+      </section>
+
+      <section v-if="cooldownEntries.length > 0 || schedulerSummary" class="section">
+        <div class="section-title">Cooldowns &amp; Scheduler</div>
+        <div v-if="schedulerSummary" class="scheduler-line mono">{{ schedulerSummary }}</div>
+        <div v-if="cooldownEntries.length > 0" class="cooldown-list mono">
+          <span v-for="cd in cooldownEntries" :key="cd.state" class="cd-chip">
+            {{ cd.state }} {{ cd.sec }}s
+          </span>
         </div>
       </section>
 
@@ -59,15 +103,27 @@
         <div class="section-title">Accessory</div>
         <div class="row">
           <label class="chk">
-            <input type="checkbox" :checked="accGlasses" @change="toggleAccessory('glasses', $event)" />
+            <input
+              type="checkbox"
+              :checked="accGlasses"
+              @change="toggleAccessory('glasses', $event)"
+            />
             glasses
           </label>
           <label class="chk">
-            <input type="checkbox" :checked="accHeadphone" @change="toggleAccessory('headphone', $event)" />
+            <input
+              type="checkbox"
+              :checked="accHeadphone"
+              @change="toggleAccessory('headphone', $event)"
+            />
             headphone
           </label>
           <label class="chk">
-            <input type="checkbox" :checked="accLaptop" @change="toggleAccessory('laptop', $event)" />
+            <input
+              type="checkbox"
+              :checked="accLaptop"
+              @change="toggleAccessory('laptop', $event)"
+            />
             laptop
           </label>
         </div>
@@ -89,15 +145,21 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
-  ALL_STATES,
+  PET_STATES,
   type PetState,
-  type StateChange,
-  type PetStateMachine,
-} from '../state/pet-state-machine';
+  type SideHideEdge,
+  type SideHideState,
+} from '@shared/types/index.js';
+import type { StateChange, PetStateMachine } from '../state/pet-state-machine';
 import type { SpritePose } from '../anim/pose-controller';
 import type { ModelAdapter, ExpressionName, AccessoryName } from '../live2d/model-adapter';
+
+interface CooldownEntry {
+  state: string;
+  sec: string;
+}
 
 const props = defineProps<{
   currentState: PetState;
@@ -105,14 +167,27 @@ const props = defineProps<{
   adapterKind: 'sprite' | 'live2d' | 'mock' | null;
   adapterReason?: string;
   pose?: SpritePose;
+  sideHide?: SideHideState | null;
+  walking?: boolean;
   getMachine: () => PetStateMachine | null;
   getAdapter: () => ModelAdapter | null;
+  onSideHideAction?: (
+    action: 'enter' | 'peek' | 'reveal' | 'toggle',
+    side?: SideHideEdge,
+  ) => void;
+  onWalkToggle?: () => void;
 }>();
+
+const ALL_PET_STATES: readonly PetState[] = PET_STATES;
 
 const collapsed = ref(false);
 const accGlasses = ref(true);
 const accHeadphone = ref(false);
 const accLaptop = ref(false);
+const cooldownEntries = ref<CooldownEntry[]>([]);
+const schedulerSummary = ref('');
+
+let pollTimer: ReturnType<typeof setInterval> | null = null;
 
 const EXPRESSIONS: ExpressionName[] = [
   'default',
@@ -124,13 +199,34 @@ const EXPRESSIONS: ExpressionName[] = [
 ];
 
 const recentHistory = computed(() => props.history.slice(-6).reverse());
-
 const stateClass = computed(() => `state-${props.currentState}`);
 
 function triggerState(s: PetState): void {
   const machine = props.getMachine();
   if (!machine) return;
-  machine.forceState(s, 'debug');
+  (machine.forceState as (target: PetState, reason: 'debug') => boolean)(s, 'debug');
+}
+
+function runSideHide(
+  action: 'enter' | 'peek' | 'reveal' | 'toggle',
+  side?: SideHideEdge,
+): void {
+  if (props.onSideHideAction) {
+    props.onSideHideAction(action, side);
+    return;
+  }
+  void window.xxl.setSideHide({ action, side });
+}
+
+function runWalkToggle(): void {
+  if (props.onWalkToggle) {
+    props.onWalkToggle();
+    return;
+  }
+  const machine = props.getMachine();
+  if (!machine) return;
+  const next: PetState = props.walking || props.currentState === 'walking' ? 'idle' : 'walking';
+  (machine.forceState as (target: PetState, reason: 'debug') => boolean)(next, 'debug');
 }
 
 function triggerExpression(e: ExpressionName): void {
@@ -148,11 +244,86 @@ function toggleAccessory(name: AccessoryName, ev: Event): void {
   if (name === 'laptop') accLaptop.value = visible;
 }
 
+function pollMachineDebugInfo(): void {
+  if (collapsed.value) return;
+  const machine = props.getMachine() as (PetStateMachine & Record<string, unknown>) | null;
+  if (!machine) {
+    cooldownEntries.value = [];
+    schedulerSummary.value = '';
+    return;
+  }
+
+  const nextCooldowns: CooldownEntry[] = [];
+  const rawCooldowns =
+    typeof machine.getCooldowns === 'function'
+      ? (machine.getCooldowns as () => unknown)()
+      : typeof machine.getCooldownSnapshot === 'function'
+        ? (machine.getCooldownSnapshot as () => unknown)()
+        : null;
+
+  if (rawCooldowns instanceof Map) {
+    for (const [k, v] of rawCooldowns.entries()) {
+      if (typeof v === 'number' && v > 0) {
+        nextCooldowns.push({ state: String(k), sec: (v / 1000).toFixed(1) });
+      }
+    }
+  } else if (rawCooldowns && typeof rawCooldowns === 'object') {
+    for (const [k, v] of Object.entries(rawCooldowns as Record<string, unknown>)) {
+      if (typeof v === 'number' && v > 0) {
+        nextCooldowns.push({ state: k, sec: (v / 1000).toFixed(1) });
+      }
+    }
+  } else if (typeof machine.getRemainingCooldown === 'function') {
+    const fn = machine.getRemainingCooldown as (s: PetState) => number;
+    for (const s of ALL_PET_STATES) {
+      const ms = fn.call(machine, s);
+      if (typeof ms === 'number' && ms > 0) {
+        nextCooldowns.push({ state: s, sec: (ms / 1000).toFixed(1) });
+      }
+    }
+  }
+  cooldownEntries.value = nextCooldowns;
+
+  const debugInfo =
+    typeof machine.getDebugInfo === 'function'
+      ? (machine.getDebugInfo as () => Record<string, unknown>)()
+      : null;
+
+  if (debugInfo && typeof debugInfo === 'object') {
+    const parts: string[] = [];
+    if (typeof debugInfo.paused === 'boolean' && debugInfo.paused) parts.push('paused');
+    if (typeof debugInfo.nextRandomInMs === 'number' && debugInfo.nextRandomInMs >= 0) {
+      parts.push(`next ${(debugInfo.nextRandomInMs / 1000).toFixed(0)}s`);
+    }
+    if (Array.isArray(debugInfo.recentRandom) && debugInfo.recentRandom.length > 0) {
+      parts.push(`recent: ${debugInfo.recentRandom.join(',')}`);
+    }
+    if (typeof debugInfo.lastRandom === 'string' && !debugInfo.recentRandom) {
+      parts.push(`last: ${debugInfo.lastRandom}`);
+    }
+    schedulerSummary.value = parts.join(' · ');
+  } else {
+    schedulerSummary.value = machine.isPaused() ? 'machine paused' : '';
+  }
+}
+
 function formatTime(t: number): string {
   const d = new Date(t);
   const pad = (n: number): string => n.toString().padStart(2, '0');
   return `${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
+
+onMounted(() => {
+  pollMachineDebugInfo();
+  pollTimer = setInterval(pollMachineDebugInfo, 500);
+});
+
+onBeforeUnmount(() => {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+});
 </script>
 
 <style scoped>
@@ -160,8 +331,8 @@ function formatTime(t: number): string {
   position: fixed;
   top: 8px;
   left: 8px;
-  min-width: 240px;
-  max-width: 300px;
+  min-width: 248px;
+  max-width: 320px;
   background: rgba(15, 20, 32, 0.94);
   color: #dfe6f0;
   border: 1px solid rgba(120, 180, 255, 0.3);
@@ -191,6 +362,15 @@ function formatTime(t: number): string {
   border-bottom: none;
 }
 
+.debug-hint {
+  margin-bottom: 8px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: rgba(56, 189, 248, 0.12);
+  color: #93c5fd;
+  font-size: 9.5px;
+}
+
 .dot {
   width: 8px;
   height: 8px;
@@ -206,6 +386,12 @@ function formatTime(t: number): string {
 .dot.state-yawning { background: #94a3b8; }
 .dot.state-dragging { background: #f59e0b; }
 .dot.state-typing { background: #22c55e; }
+.dot.state-walking { background: #14b8a6; }
+.dot.state-sideHiding { background: #818cf8; }
+.dot.state-sleeping { background: #64748b; }
+.dot.state-thinking { background: #38bdf8; }
+.dot.state-happy { background: #facc15; }
+.dot.state-stretching { background: #fb923c; }
 
 .title {
   font-weight: 700;
@@ -224,7 +410,7 @@ function formatTime(t: number): string {
 
 .body {
   padding: 8px;
-  max-height: 480px;
+  max-height: 440px;
   overflow-y: auto;
 }
 
@@ -258,6 +444,11 @@ function formatTime(t: number): string {
   font-weight: 700;
 }
 
+.tag-sprite {
+  background: rgba(56, 189, 248, 0.24);
+  color: #7dd3fc;
+}
+
 .tag-mock {
   background: rgba(255, 120, 80, 0.25);
   color: #fdba74;
@@ -284,6 +475,10 @@ function formatTime(t: number): string {
   gap: 4px;
 }
 
+.grid-5 {
+  grid-template-columns: repeat(5, 1fr);
+}
+
 .pose-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -291,8 +486,45 @@ function formatTime(t: number): string {
   font-size: 10px;
 }
 
+.side-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 10px;
+  margin-bottom: 5px;
+}
+
+.walk-row {
+  display: flex;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.btn-wide {
+  flex: 1 1 auto;
+}
+
+.scheduler-line {
+  font-size: 10px;
+  margin-bottom: 4px;
+}
+
+.cooldown-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.cd-chip {
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(148, 163, 184, 0.16);
+  color: #bae6fd;
+  font-size: 9.5px;
+}
+
 .btn {
-  padding: 4px 6px;
+  padding: 4px 5px;
   background: rgba(60, 80, 120, 0.5);
   color: #dfe6f0;
   border: 1px solid transparent;
@@ -300,6 +532,9 @@ function formatTime(t: number): string {
   cursor: pointer;
   font-family: inherit;
   font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transition: background 0.1s, border-color 0.1s;
 }
 
