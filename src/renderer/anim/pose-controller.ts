@@ -58,8 +58,12 @@ export class PoseController {
 
   private dragVel = { x: 0, y: 0 };
   private dragSampleAt = Number.NEGATIVE_INFINITY;
+  /** 拎起后脖颈时的二阶阻尼钟摆状态（deg 与 deg/s） */
+  private dragPendulum = { angle: 0, v: 0 };
 
   private clickSpring = { y: 0, v: 0 };
+  /** 实时敲键盘触发的轻快微点头与微倾冲量（无固定循环假打字节奏） */
+  private keyTap = { y: 0, rot: 0, at: Number.NEGATIVE_INFINITY };
 
   private cur: Channels = { x: 0, y: 0, rot: 0, sx: 1, sy: 1 };
 
@@ -76,8 +80,13 @@ export class PoseController {
     this.dragVel.x = 0;
     this.dragVel.y = 0;
     this.dragSampleAt = Number.NEGATIVE_INFINITY;
+    this.dragPendulum.angle = 0;
+    this.dragPendulum.v = 0;
     this.clickSpring.y = 0;
     this.clickSpring.v = 0;
+    this.keyTap.y = 0;
+    this.keyTap.rot = 0;
+    this.keyTap.at = Number.NEGATIVE_INFINITY;
     this.cur = { x: 0, y: 0, rot: 0, sx: 1, sy: 1 };
   }
 
@@ -122,11 +131,27 @@ export class PoseController {
   }
 
   setDragging(active: boolean): void {
+    const wasDragging = this.dragging;
     this.dragging = active;
-    if (!active) {
+    if (active && !wasDragging) {
+      // 刚被拎起：清零钟摆初值，给一个轻快的微抬冲击感
+      this.dragPendulum.angle = 0;
+      this.dragPendulum.v = 0;
+      this.clickSpring.y = 0;
+      this.clickSpring.v = -160;
+    } else if (!active) {
       this.dragVel.x = 0;
       this.dragVel.y = 0;
       this.dragSampleAt = Number.NEGATIVE_INFINITY;
+      this.dragPendulum.angle = 0;
+      this.dragPendulum.v = 0;
+      if (wasDragging) {
+        // 松手落地：收束倾角防支点切换跳变，并触发清脆的落地微压扁回弹
+        this.cur.rot = clamp(this.cur.rot * 0.35, -7, 7);
+        this.cur.y = Math.max(0, this.cur.y * 0.25);
+        this.clickSpring.y = 0;
+        this.clickSpring.v = petRenderConfig.pose.dragLandDropKick;
+      }
     }
   }
 
@@ -142,6 +167,14 @@ export class PoseController {
     this.cursorMovedAt = now;
   }
 
+  /** 实时按键节奏：每次真实敲键触发干脆轻快的微点头与微倾冲量 */
+  triggerKeyTap(hand: 'left' | 'right', now: number): void {
+    this.keyTap.y = 2.1;
+    this.keyTap.rot = hand === 'left' ? -1.45 : 1.45;
+    this.keyTap.at = now;
+    this.cursorMovedAt = now;
+  }
+
   isActive(now: number): boolean {
     const cfg = petRenderConfig.pose;
     if (this.dragging) return true;
@@ -153,6 +186,7 @@ export class PoseController {
       return true;
     }
     if (now - this.cursorMovedAt < cfg.activeWindowMs) return true;
+    if (Math.abs(this.keyTap.y) > 0.04 || Math.abs(this.keyTap.rot) > 0.04) return true;
     return Math.abs(this.clickSpring.y) > 0.05 || Math.abs(this.clickSpring.v) > 5;
   }
 
@@ -162,9 +196,41 @@ export class PoseController {
     const target: Channels = { x: 0, y: 0, rot: 0, sx: 1, sy: 1 };
 
     if (this.dragging && now - this.dragSampleAt > cfg.dragStaleMs) {
-      const decay = Math.exp(-12 * dt);
+      const decay = Math.exp(-14 * dt);
       this.dragVel.x *= decay;
       this.dragVel.y *= decay;
+    }
+
+    // 实时按键冲量快速平滑衰减（~85ms 干脆回弹，支持高频盲打连续触发）
+    if (this.keyTap.y !== 0 || this.keyTap.rot !== 0) {
+      const tapDecay = Math.exp(-15 * dt);
+      this.keyTap.y *= tapDecay;
+      this.keyTap.rot *= tapDecay;
+      if (Math.abs(this.keyTap.y) < 0.02) this.keyTap.y = 0;
+      if (Math.abs(this.keyTap.rot) < 0.02) this.keyTap.rot = 0;
+    }
+
+    // 拎起状态的二阶阻尼钟摆积分：向右拖(+vx)→下半身向左后方甩出(+θ)，骤停时惯性回摆几下再归中
+    if (this.state === 'dragging' || this.dragging) {
+      const targetPendulum = clamp(
+        this.dragVel.x * cfg.dragPendulumPerPxSec,
+        -cfg.dragPendulumMaxDeg,
+        cfg.dragPendulumMaxDeg,
+      );
+      const pSteps = Math.max(1, Math.ceil(dt / (1 / 120)));
+      const ph = dt / pSteps;
+      for (let i = 0; i < pSteps; i++) {
+        const acc =
+          (targetPendulum - this.dragPendulum.angle) * cfg.dragPendulumStiffness -
+          this.dragPendulum.v * cfg.dragPendulumDamping;
+        this.dragPendulum.v += acc * ph;
+        this.dragPendulum.angle += this.dragPendulum.v * ph;
+      }
+      this.dragPendulum.angle = clamp(
+        this.dragPendulum.angle,
+        -cfg.dragPendulumMaxDeg * 1.25,
+        cfg.dragPendulumMaxDeg * 1.25,
+      );
     }
 
     this.applyBaseState(target, t);
@@ -323,35 +389,29 @@ export class PoseController {
       }
 
       case 'typing': {
-        const cycle = t % 3.6;
-        const glancingUp = cycle > 2.85 && cycle < 3.45;
-        if (glancingUp) {
-          const glanceEnv = Math.sin(((cycle - 2.85) / 0.6) * Math.PI);
-          target.y = -3.2 * glanceEnv;
-          target.rot = 2.6 * glanceEnv;
-        } else {
-          target.y = -Math.abs(Math.sin(t * 15)) * 2.4;
-          target.x = Math.sin(t * 7.5) * 1.3;
-          target.rot = Math.sin(t * 15) * 0.9;
-        }
+        // 完全由真实敲键触发的轻快微点头与随手微倾节奏，停手时安静自然待机呼吸
+        target.y = this.keyTap.y;
+        target.rot = this.keyTap.rot;
+        target.x = this.keyTap.rot * 0.45;
         break;
       }
 
       case 'dragging': {
+        // 顶部衣领支点悬空拎起：重力微拉长 + 明显离地抬升 + 物理阻尼钟摆摆动 + 慌张蹬腿颤动
         const wobble = Math.sin(t * cfg.dragWobbleRadPerSec);
-        target.rot =
-          wobble * cfg.dragWobbleDeg +
-          clamp(-this.dragVel.x * cfg.dragTiltPerPxSec, -cfg.dragTiltMax, cfg.dragTiltMax);
+        const kickFlutter = Math.sin(t * 16.5);
+        target.rot = this.dragPendulum.angle + wobble * cfg.dragWobbleDeg;
         target.x = clamp(
           -this.dragVel.x * cfg.dragShiftPerPxSec,
           -cfg.dragShiftMax,
           cfg.dragShiftMax,
         );
         target.y =
+          cfg.dragLiftOffsetY +
           clamp(-this.dragVel.y * cfg.dragShiftPerPxSec, -cfg.dragShiftMax, cfg.dragShiftMax) +
-          Math.abs(wobble) * 1.5;
-        target.sx = cfg.dragScale;
-        target.sy = cfg.dragScale;
+          kickFlutter * 1.6;
+        target.sx = cfg.dragStretchScaleX;
+        target.sy = cfg.dragStretchScaleY;
         break;
       }
     }
@@ -382,7 +442,12 @@ export class PoseController {
       target.y -= lift * cfg.sleepBreathPx;
       target.sx += lift * cfg.sleepBreathScale;
       target.sy += lift * cfg.sleepBreathScale;
-    } else if (this.state === 'idle' || this.state === 'sideHiding' || this.state === 'thinking') {
+    } else if (
+      this.state === 'idle' ||
+      this.state === 'sideHiding' ||
+      this.state === 'thinking' ||
+      this.state === 'typing'
+    ) {
       const phase = (now % cfg.breathPeriodMs) / cfg.breathPeriodMs;
       const lift = 0.5 + 0.5 * Math.sin(phase * Math.PI * 2);
       const yDir = this.state === 'sideHiding' && this.sideHideSide === 'top' ? 1 : -1;

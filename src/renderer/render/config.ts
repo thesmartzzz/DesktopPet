@@ -12,6 +12,19 @@ export const petRenderConfig = {
     walkCycleHz: 1.75,
   },
 
+  /** Live2D 级原画像素分层眼球追踪参数（位移基于 512x512 原图坐标系） */
+  eye: {
+    basePath: './sprites/eyes',
+    /** 眼球阻尼时间常数（秒）：0.065s 敏捷跟手且平滑无瞬移抖动 */
+    tauSec: 0.065,
+    /** 512 坐标系水平最大行程（±5.8px 既灵动又贴合原画眼眶宽度） */
+    maxOffsetX512: 5.8,
+    /** 512 坐标系垂直最大行程（±3.8px 避免上下穿帮） */
+    maxOffsetY512: 3.8,
+    /** 收敛判定阈值，收敛后自动恢复低功耗空闲帧率 */
+    settleEpsilon: 0.004,
+  },
+
   // 连续姿态层（anim/pose-controller）。位移以"参考正方形边长 400px"为单位，渲染器按实际绘制尺寸换算
   pose: {
     // 空闲时的帧间隔；活跃时逐帧渲染
@@ -38,17 +51,23 @@ export const petRenderConfig = {
     clickStretchPerPx: 0.012,
     clickStretchMax: 0.06,
 
-    // 拖动：身体向运动反方向滞后，并叠加挣扎摆动
-    dragTiltPerPxSec: 0.012,
-    dragTiltMax: 10,
-    dragShiftPerPxSec: 0.03,
-    dragShiftMax: 12,
-    dragWobbleDeg: 3.5,
-    dragWobbleRadPerSec: 10,
-    dragScale: 1.03,
-    dragVelocitySmooth: 0.4,
+    // 拖动（拎起后脖颈悬空钟摆物理）：以顶部衣领为支点，向右拖时下半身向左甩(+θ)，骤停后阻尼回摆
+    dragPendulumPerPxSec: 0.022,
+    dragPendulumMaxDeg: 22,
+    dragPendulumStiffness: 88,
+    dragPendulumDamping: 7.4,
+    dragLiftOffsetY: -13,
+    dragStretchScaleY: 1.06,
+    dragStretchScaleX: 0.94,
+    dragShiftPerPxSec: 0.016,
+    dragShiftMax: 9,
+    dragWobbleDeg: 3.8,
+    dragWobbleRadPerSec: 11.5,
+    dragVelocitySmooth: 0.42,
     // 超过这么久没有新的拖动采样，就认为鼠标已停下
     dragStaleMs: 80,
+    // 放手落地瞬间微压扁回弹初速度（正值向下压）
+    dragLandDropKick: 380,
 
     // 呼吸
     breathPeriodMs: 3000,

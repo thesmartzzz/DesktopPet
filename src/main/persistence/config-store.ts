@@ -34,6 +34,7 @@ const DEFAULT_CONFIG: AppConfig = {
     sideHideOnEdge: true,
     walkCrossDisplay: false,
     autoRandomActions: true,
+    keyboardFollow: true,
   },
   state: {
     muted: false,

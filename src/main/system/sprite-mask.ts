@@ -22,6 +22,9 @@ const CORE_SPRITE_FILES = new Set([
 
 const OPTIONAL_SPRITE_FILES = new Set([
   'typing.png',
+  'typing_rest.png',
+  'typing_l.png',
+  'typing_r.png',
   'walk.png',
   'walk_0.png',
   'walk_1.png',

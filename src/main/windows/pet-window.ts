@@ -93,6 +93,63 @@ export function getSideHideState(): SideHideState {
   return { ...sideHideState };
 }
 
+// 眼睛在 512×512 精灵底部正方形内的归一化中心（与实测 idle.png 双眼中点对齐）
+const EYE_ANCHOR_U = 0.5;
+const EYE_ANCHOR_V = 0.295;
+const SIDE_HIDE_TILT_DEG = 19;
+
+/**
+ * 精准计算当前屏幕坐标系下 XXL 双眼中点的锚点位置：
+ * - 常规站立/行走：底部 W×W 精灵内 (0.5W, H - W + 0.295W) ≈ (0.5W, 0.4125H)
+ * - 左右侧藏（±19° 绕底中 (W/2, H) 倾斜）：同步应用旋转及 CSS 裁切偏移 clipOffsetPx
+ * - 顶部倒挂（180° 绕精灵中心 (W/2, H - W/2) 旋转）：同步应用 180° 旋转及 clipOffsetYPx
+ */
+export function getEyeScreenAnchor(): { x: number; y: number } | null {
+  if (!petWindow || petWindow.isDestroyed()) return null;
+
+  const bounds = petWindow.getBounds();
+  const scale = getConfig().window.scale;
+  const fallbackSize = computeWindowSize(scale);
+  const w = bounds.width > 0 ? bounds.width : fallbackSize.width;
+  const h = bounds.height > 0 ? bounds.height : fallbackSize.height;
+  const drawn = Math.min(w, h);
+  const imgOffsetX = (w - drawn) / 2;
+  const imgOffsetY = h - drawn;
+
+  let localX = imgOffsetX + EYE_ANCHOR_U * drawn;
+  let localY = imgOffsetY + EYE_ANCHOR_V * drawn;
+
+  if (sideHideState.mode !== 'none' && sideHideState.side) {
+    const clipX = sideHideState.clipMode === 'css' ? sideHideState.clipOffsetPx : 0;
+    const clipY = sideHideState.clipMode === 'css' ? sideHideState.clipOffsetYPx : 0;
+
+    if (sideHideState.side === 'top') {
+      // 绕底框精灵视觉中心 (w / 2, h - drawn / 2) 旋转 180°
+      const pivotX = w / 2;
+      const pivotY = h - drawn / 2;
+      localX = 2 * pivotX - localX + clipX;
+      localY = 2 * pivotY - localY + clipY;
+    } else {
+      // 绕窗口底部中心 (w / 2, h) 向屏内倾斜 ±19°（left: +19°, right: -19°）
+      const pivotX = w / 2;
+      const pivotY = h;
+      const deg = sideHideState.side === 'left' ? SIDE_HIDE_TILT_DEG : -SIDE_HIDE_TILT_DEG;
+      const rad = (deg * Math.PI) / 180;
+      const vx = localX - pivotX;
+      const vy = localY - pivotY;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      localX = pivotX + (vx * cos - vy * sin) + clipX;
+      localY = pivotY + (vx * sin + vy * cos) + clipY;
+    }
+  }
+
+  return {
+    x: bounds.x + localX,
+    y: bounds.y + localY,
+  };
+}
+
 export function computeWindowSize(scale: number): { width: number; height: number } {
   const clamped = Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale));
   return {

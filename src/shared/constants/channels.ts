@@ -34,6 +34,7 @@ export const IPC_CHANNELS = {
   // System (Main → Renderer events)
   SYSTEM_FULLSCREEN_CHANGED: 'system:fullscreen-changed',
   SYSTEM_POWER_EVENT: 'system:power-event',
+  SYSTEM_KEYBOARD_INPUT: 'system:keyboard-input',
 
   // Tray
   TRAY_ACTION: 'tray:action',

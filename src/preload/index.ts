@@ -4,6 +4,7 @@ import type {
   AppConfig,
   CommitPositionResult,
   ConfigResetPayload,
+  KeyboardInputEvent,
   PetState,
   PositionPayload,
   SetSideHidePayload,
@@ -86,6 +87,13 @@ const api = {
     };
     ipcRenderer.on(IPC_CHANNELS.SYSTEM_POWER_EVENT, listener);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.SYSTEM_POWER_EVENT, listener);
+  },
+  onKeyboardInput: (cb: (ev: KeyboardInputEvent) => void): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, ev: KeyboardInputEvent): void => {
+      cb(ev);
+    };
+    ipcRenderer.on(IPC_CHANNELS.SYSTEM_KEYBOARD_INPUT, listener);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.SYSTEM_KEYBOARD_INPUT, listener);
   },
   onTrayAction: (cb: (action: TrayAction, state?: PetState) => void): (() => void) => {
     const listener = (_e: Electron.IpcRendererEvent, payload: TrayActionPayload): void => {

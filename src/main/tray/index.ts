@@ -114,12 +114,17 @@ function buildMenu(): Menu {
       label: locked ? '解锁位置' : '锁定位置',
       click: () => void toggleLock(),
     },
+    {
+      label: '键盘实时联动',
+      type: 'checkbox',
+      checked: cfg.settings.keyboardFollow,
+      click: () => void toggleKeyboardFollow(),
+    },
     { type: 'separator' },
     {
       label: '让 XXL 动一动',
       enabled: !actionsDisabled,
       submenu: [
-        actionItem('敲键盘写代码', 'typing', actionsDisabled),
         actionItem('屏幕上散散步', 'walking', actionsDisabled || locked),
         actionItem('戴耳机听歌', 'listeningMusic', actionsDisabled),
         actionItem('侧边探头偷看', 'sideHiding', actionsDisabled || locked),
@@ -205,6 +210,14 @@ async function toggleLock(): Promise<void> {
   const cfg = getConfig();
   await setLocked(!cfg.window.locked);
   broadcastTrayAction('toggle-lock');
+}
+
+async function toggleKeyboardFollow(): Promise<void> {
+  const cfg = getConfig();
+  await updateConfig({
+    settings: { ...cfg.settings, keyboardFollow: !cfg.settings.keyboardFollow },
+  });
+  broadcastTrayAction('toggle-keyboard-follow');
 }
 
 export function installTray(): void {

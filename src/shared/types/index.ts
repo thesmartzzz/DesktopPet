@@ -42,6 +42,7 @@ export interface AppConfig {
     sideHideOnEdge: boolean;
     walkCrossDisplay: boolean;
     autoRandomActions: boolean;
+    keyboardFollow: boolean;
   };
   state: {
     muted: boolean;
@@ -101,6 +102,7 @@ export type TrayAction =
   | 'toggle-mute'
   | 'toggle-lock'
   | 'toggle-side-hide'
+  | 'toggle-keyboard-follow'
   | 'reset-position'
   | 'trigger-state'
   | 'open-settings'

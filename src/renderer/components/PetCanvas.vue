@@ -4,7 +4,7 @@
 
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref, watch } from 'vue';
-import type { SideHideState } from '@shared/types/index.js';
+import type { KeyboardInputEvent, SideHideState } from '@shared/types/index.js';
 import type { ModelAdapter } from '../live2d/model-adapter';
 import type { PetRenderer, RendererKind } from '../render/pet-renderer';
 import { createPetRenderer } from '../render/create-renderer';
@@ -78,6 +78,8 @@ function renderFrame(now: number): void {
 
   const next = pose.update(dt, now);
   renderer.setPose(next);
+  renderer.tickEyeTracking?.(dt);
+  renderer.tickTyping?.(dt, now);
   if (now - lastPoseEmittedAt >= POSE_EMIT_INTERVAL_MS) {
     lastPoseEmittedAt = now;
     emit('pose', next);
@@ -87,7 +89,11 @@ function renderFrame(now: number): void {
 function frame(now: number): void {
   rafId = null;
   if (!loopRunning) return;
-  const interval = pose.isActive(now) ? 0 : petRenderConfig.pose.idleFrameMs;
+  const active =
+    pose.isActive(now) ||
+    Boolean(renderer?.isEyeAnimating?.()) ||
+    Boolean(renderer?.isTypingAnimating?.());
+  const interval = active ? 0 : petRenderConfig.pose.idleFrameMs;
   if (lastFrameAt > 0 && now - lastFrameAt < interval - 1) {
     rafId = requestAnimationFrame(frame);
     return;
@@ -178,6 +184,12 @@ function onMouseOut(e: MouseEvent): void {
 
 function syncFacing(): void {
   if (!renderer) return;
+  if (props.dragging || machine?.getState() === 'dragging') {
+    // 拎起拖动时固定正面朝向（flipX=false），确保 drag.png 绕 0.54W 衣领支点不偏心且与汗滴/悬空影精准对齐
+    adapter?.setBodyDirection('front');
+    renderer.setFlipX(false);
+    return;
+  }
   const sh = props.sideHide;
   if (sh && sh.mode !== 'none' && sh.side) {
     if (sh.side === 'top') {
@@ -247,6 +259,8 @@ onMounted(async () => {
   const bundle = await createPetRenderer(root);
   renderer = bundle.renderer;
   adapter = bundle.adapter;
+  renderer.setEyeTrackingEnabled?.(props.eyeTrackingEnabled !== false);
+  renderer.setPaused?.(Boolean(props.paused));
   rendererKind.value = bundle.kind;
   rendererReason.value = bundle.reason ?? '';
   emit('ready', { kind: bundle.kind, reason: bundle.reason ?? '' });
@@ -275,7 +289,10 @@ onMounted(async () => {
   machine.start();
   if (props.paused) machine.pause();
 
-  if (props.dragging) machine.setDragging(true);
+  if (props.dragging) {
+    machine.setDragging(true);
+    pose.setDragging(true);
+  }
   if (props.edge) machine.setPeekEdge(props.edge);
   if (props.walkDirection) {
     pose.setWalkDirection(props.walkDirection);
@@ -288,9 +305,9 @@ onMounted(async () => {
   }
 
   unsubCursor = window.xxl.onCursorTrack((payload) => {
-    if (!adapter) return;
     if (props.eyeTrackingEnabled === false) return;
-    adapter.setEyeTracking(payload.nx, payload.ny);
+    adapter?.setEyeTracking(payload.nx, payload.ny);
+    renderer?.setEyeTarget?.(payload.nx, payload.ny);
     pose.setCursor(payload.nx, payload.ny, performance.now());
   });
 
@@ -385,11 +402,13 @@ watch(
 watch(
   () => props.eyeTrackingEnabled,
   (enabled) => {
-    if (enabled === false) {
+    const isEnabled = enabled !== false;
+    renderer?.setEyeTrackingEnabled?.(isEnabled);
+    if (!isEnabled) {
       adapter?.setEyeTracking(0, 0);
       pose.setCursor(0, 0, performance.now());
-      renderNow();
     }
+    renderNow();
   },
 );
 
@@ -418,8 +437,10 @@ watch(
 watch(
   () => props.paused,
   (v) => {
+    const isPaused = Boolean(v);
+    renderer?.setPaused?.(isPaused);
     if (!machine) return;
-    if (v) {
+    if (isPaused) {
       machine.pause();
       stopLoop();
     } else {
@@ -457,6 +478,12 @@ defineExpose({
   getRenderer: (): PetRenderer | null => renderer,
   triggerClickBounce: (): void => {
     pose.click(performance.now());
+    renderNow();
+  },
+  triggerKeystroke: (ev: KeyboardInputEvent): void => {
+    if (props.paused) return;
+    pose.triggerKeyTap(ev.hand, performance.now());
+    renderer?.triggerKeystroke?.(ev);
     renderNow();
   },
   recheckPointer: (): void => {

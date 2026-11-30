@@ -31,6 +31,7 @@ export const AppConfigSchema = z.object({
     sideHideOnEdge: z.boolean().default(true),
     walkCrossDisplay: z.boolean().default(false),
     autoRandomActions: z.boolean().default(true),
+    keyboardFollow: z.boolean().default(true),
   }),
   state: z.object({
     muted: z.boolean(),
@@ -95,6 +96,15 @@ export const SetSideHidePayloadSchema = z.object({
 
 export const TriggerStatePayloadSchema = z.object({
   state: PetStateSchema,
+});
+
+export const KeyboardInputEventSchema = z.object({
+  key: z.string().min(1).max(16),
+  code: z.string().min(1).max(32),
+  hand: z.enum(['left', 'right']),
+  row: z.number().int().min(0).max(4),
+  colNorm: z.number().min(0).max(1),
+  ts: z.number().finite(),
 });
 
 export const DialogueCategorySchema = z.enum([

@@ -119,15 +119,10 @@ const SPECS: Record<PetState, StateSpec> = {
     expression: 'typing',
     accessoriesOn: ['laptop'],
     accessoriesOff: ['headphone'],
-    durationRangeMs: [8000, 12000],
-    cooldownMs: 45_000,
+    // 实时键盘联动驱动：停止敲击 2.0s 后平滑回 idle，连续敲键时由 keepAlive 持续续期不断开
+    durationRangeMs: [2000, 2000],
+    cooldownMs: 0,
     nextAfterTimeout: 'idle',
-    resolveChainNext: () => {
-      const r = Math.random();
-      if (r < 0.25) return 'stretching';
-      if (r < 0.4) return 'happy';
-      return null;
-    },
   },
   thinking: {
     motion: 'idle',
@@ -309,6 +304,14 @@ export class PetStateMachine {
       return false;
     }
     return this.enterState(target, reason);
+  }
+
+  /** 若当前已处于目标定时状态（如实时 typing），重置其超时回收定时器，确保连续输入绝不中途断开 */
+  keepAlive(state: PetState): boolean {
+    if (this.paused || this.current !== state) return false;
+    this.clearTimer();
+    this.armTimeout(state);
+    return true;
   }
 
   setDragging(active: boolean): void {

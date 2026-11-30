@@ -73,6 +73,16 @@
           </button>
           <button class="btn" @click="runSideHide('toggle')">toggle hide</button>
         </div>
+        <div class="walk-row">
+          <button
+            class="btn btn-wide"
+            :disabled="!onSimulateKey || simulatingKeys"
+            :title="onSimulateKey ? '按节奏触发 X / X / L / Enter 模拟敲键' : '未接入键盘模拟回调'"
+            @click="runSimulateKeySequence"
+          >
+            {{ simulatingKeys ? '模拟敲键中…' : '模拟敲键 (X/X/L/↵)' }}
+          </button>
+        </div>
       </section>
 
       <section v-if="cooldownEntries.length > 0 || schedulerSummary" class="section">
@@ -148,6 +158,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
   PET_STATES,
+  type KeyboardInputEvent,
   type PetState,
   type SideHideEdge,
   type SideHideState,
@@ -176,6 +187,7 @@ const props = defineProps<{
     side?: SideHideEdge,
   ) => void;
   onWalkToggle?: () => void;
+  onSimulateKey?: (ev: KeyboardInputEvent) => void;
 }>();
 
 const ALL_PET_STATES: readonly PetState[] = PET_STATES;
@@ -186,8 +198,10 @@ const accHeadphone = ref(false);
 const accLaptop = ref(false);
 const cooldownEntries = ref<CooldownEntry[]>([]);
 const schedulerSummary = ref('');
+const simulatingKeys = ref(false);
 
 let pollTimer: ReturnType<typeof setInterval> | null = null;
+const simTimers: ReturnType<typeof setTimeout>[] = [];
 
 const EXPRESSIONS: ExpressionName[] = [
   'default',
@@ -227,6 +241,47 @@ function runWalkToggle(): void {
   if (!machine) return;
   const next: PetState = props.walking || props.currentState === 'walking' ? 'idle' : 'walking';
   (machine.forceState as (target: PetState, reason: 'debug') => boolean)(next, 'debug');
+}
+
+function clearSimTimers(): void {
+  while (simTimers.length > 0) {
+    const t = simTimers.pop();
+    if (t !== undefined) clearTimeout(t);
+  }
+  simulatingKeys.value = false;
+}
+
+function runSimulateKeySequence(): void {
+  const cb = props.onSimulateKey;
+  if (!cb) return;
+  clearSimTimers();
+  simulatingKeys.value = true;
+
+  const sequence: Array<Omit<KeyboardInputEvent, 'ts'> & { delayMs: number }> = [
+    { key: 'X', code: 'KeyX', hand: 'left', row: 3, colNorm: 0.22, delayMs: 0 },
+    { key: 'X', code: 'KeyX', hand: 'left', row: 3, colNorm: 0.22, delayMs: 170 },
+    { key: 'L', code: 'KeyL', hand: 'right', row: 2, colNorm: 0.78, delayMs: 340 },
+    { key: '↵', code: 'Enter', hand: 'right', row: 2, colNorm: 0.94, delayMs: 520 },
+  ];
+
+  for (const step of sequence) {
+    const timer = setTimeout(() => {
+      cb({
+        key: step.key,
+        code: step.code,
+        hand: step.hand,
+        row: step.row,
+        colNorm: step.colNorm,
+        ts: Date.now(),
+      });
+    }, step.delayMs);
+    simTimers.push(timer);
+  }
+
+  const endTimer = setTimeout(() => {
+    simulatingKeys.value = false;
+  }, 700);
+  simTimers.push(endTimer);
 }
 
 function triggerExpression(e: ExpressionName): void {
@@ -319,6 +374,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  clearSimTimers();
   if (pollTimer) {
     clearInterval(pollTimer);
     pollTimer = null;
@@ -546,6 +602,11 @@ onBeforeUnmount(() => {
   border-color: #5ba4e5;
   background: rgba(91, 164, 229, 0.35);
   color: #fff;
+}
+
+.btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
 }
 
 .row {

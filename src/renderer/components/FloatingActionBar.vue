@@ -64,12 +64,21 @@
         <div class="fab-grid">
           <button
             type="button"
-            class="act-btn"
-            :class="{ active: currentState === 'typing' }"
-            title="敲键盘写代码"
-            @click="emit('select-state', 'typing')"
+            class="act-btn kb-btn"
+            :class="{
+              active: currentState === 'typing',
+              'kb-armed': keyboardFollow && currentState !== 'typing',
+              'kb-off': !keyboardFollow,
+            }"
+            :title="
+              keyboardFollow
+                ? '键盘实时联动已开启（本机敲键自动弹出键盘并同步显示字母，纯本地不记录；点击关闭）'
+                : '键盘实时联动已关闭（点击开启，本机敲键时自动弹出键盘并同步显示字母）'
+            "
+            @click="emit('toggle-keyboard-follow')"
           >
-            敲键盘
+            <span class="kb-indicator" :class="{ on: keyboardFollow, live: currentState === 'typing' }"></span>
+            <span>{{ currentState === 'typing' ? '敲键中' : keyboardFollow ? '键联开' : '键联关' }}</span>
           </button>
           <button
             type="button"
@@ -179,14 +188,20 @@ const STATE_LABELS: Record<PetState, string> = {
   stretching: '伸懒腰',
 };
 
-const props = defineProps<{
-  visible: boolean;
-  currentState: PetState;
-  walking: boolean;
-  sideHide: SideHideState | null;
-  locked: boolean;
-  pinned: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    visible: boolean;
+    currentState: PetState;
+    walking: boolean;
+    sideHide: SideHideState | null;
+    locked: boolean;
+    pinned: boolean;
+    keyboardFollow?: boolean;
+  }>(),
+  {
+    keyboardFollow: true,
+  },
+);
 
 const emit = defineEmits<{
   'select-state': [state: PetState];
@@ -194,6 +209,7 @@ const emit = defineEmits<{
   'side-hide': [target: 'left' | 'right' | 'top' | 'reveal'];
   'open-settings': [];
   'toggle-pin': [];
+  'toggle-keyboard-follow': [];
   'pointer-enter': [];
   'pointer-leave': [];
 }>();
@@ -381,6 +397,42 @@ const barClasses = computed(() => {
 .act-btn.settings-btn {
   background: rgba(226, 238, 255, 0.85);
   color: #254672;
+}
+
+.act-btn.kb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
+.act-btn.kb-armed {
+  background: rgba(236, 253, 245, 0.9);
+  border-color: rgba(34, 197, 94, 0.45);
+  color: #166534;
+}
+
+.act-btn.kb-off {
+  background: rgba(241, 245, 249, 0.72);
+  border-color: rgba(148, 163, 184, 0.35);
+  color: #64748b;
+}
+
+.kb-indicator {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #94a3b8;
+  flex-shrink: 0;
+}
+
+.kb-indicator.on {
+  background: #22c55e;
+}
+
+.kb-indicator.live {
+  background: #ffffff;
+  box-shadow: 0 0 4px rgba(255, 255, 255, 0.9);
 }
 
 .act-btn:disabled {

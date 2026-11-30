@@ -38,8 +38,10 @@
         :side-hide="sideHideState"
         :locked="isLocked"
         :pinned="actionBarPinned"
+        :keyboard-follow="keyboardFollowEnabled"
         @select-state="onActionBarSelectState"
         @toggle-walk="handleWalkToggleFromBar"
+        @toggle-keyboard-follow="toggleKeyboardFollow"
         @side-hide="onActionBarSideHide"
         @open-settings="onOpenSettings"
         @toggle-pin="actionBarPinned = !actionBarPinned"
@@ -99,6 +101,7 @@
       :get-adapter="() => canvasRef?.getAdapter() ?? null"
       :on-side-hide-action="handleSideHideAction"
       :on-walk-toggle="handleWalkToggle"
+      :on-simulate-key="handleSimulatedKeyInput"
     />
   </div>
 </template>
@@ -118,6 +121,7 @@ import { AutonomousBehaviorScheduler } from './state/autonomous-scheduler';
 import type {
   AppConfig,
   EdgeSide,
+  KeyboardInputEvent,
   PetState,
   SideHideAction,
   SideHideEdge,
@@ -137,6 +141,8 @@ const CLICK_THROTTLE_MS = 1200;
 const DOUBLE_CLICK_WINDOW_MS = 2000;
 const SIDE_HIDE_RETREAT_DELAY_MS = 450;
 const ACTION_BAR_HIDE_DELAY_MS = 700;
+const DRAG_DIALOGUE_REFRESH_MS = 4500;
+const DRAG_DROP_BUBBLE_LINGER_MS = 1000;
 
 const DEFAULT_SIDE_HIDE: SideHideState = {
   side: null,
@@ -176,6 +182,8 @@ let behaviorScheduler: AutonomousBehaviorScheduler | null = null;
 let walkController: WalkController | null = null;
 let sideHideRetreatTimer: ReturnType<typeof setTimeout> | null = null;
 let actionBarHideTimer: ReturnType<typeof setTimeout> | null = null;
+let dragDialogueRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let dragDropHideTimer: ReturnType<typeof setTimeout> | null = null;
 let lastClickHandledAt = 0;
 let recentClickAts: number[] = [];
 /** 防止进入侧边/顶部隐藏 IPC 在途期间重复触发 */
@@ -224,6 +232,7 @@ const currentEdge = computed<EdgeSide>(() => {
   return config.value?.window.edge ?? null;
 });
 const bodyDirection = computed<'left' | 'right' | 'front'>(() => {
+  if (isDragging.value) return 'front';
   if (isSideHidden.value && sideHideState.value.side) {
     if (sideHideState.value.side === 'top') return 'front';
     return sideHideState.value.side === 'left' ? 'right' : 'left';
@@ -234,11 +243,12 @@ const bodyDirection = computed<'left' | 'right' | 'front'>(() => {
   return config.value?.window.facing ?? 'front';
 });
 const bubbleAlign = computed<BubbleAlign>(() => {
-  if (!isSideHidden.value || !sideHideState.value.side) return 'center';
+  if (isDragging.value || !isSideHidden.value || !sideHideState.value.side) return 'center';
   if (sideHideState.value.side === 'top') return 'top-edge';
   return sideHideState.value.side === 'left' ? 'left-edge' : 'right-edge';
 });
 const eyeTrackingEnabled = computed(() => config.value?.settings.eyeTracking ?? true);
+const keyboardFollowEnabled = computed(() => config.value?.settings.keyboardFollow ?? true);
 const statusText = computed(() => {
   if (!config.value) return 'Loading...';
   if (isLocked.value) return `locked · clicks ${clickCount.value}`;
@@ -317,6 +327,53 @@ function onOpenSettings(): void {
   });
 }
 
+async function toggleKeyboardFollow(): Promise<void> {
+  behaviorScheduler?.notifyUserInteraction();
+  sound.play('click');
+  const nextVal = !keyboardFollowEnabled.value;
+  try {
+    config.value = await window.xxl.setConfig({
+      settings: { keyboardFollow: nextVal },
+    });
+  } catch (err) {
+    console.warn('[XXL] toggleKeyboardFollow failed:', err);
+  }
+  if (!nextVal) {
+    const machine = canvasRef.value?.getMachine();
+    if (machine?.getState() === 'typing') {
+      machine.forceState('idle', 'system');
+    }
+  }
+}
+
+/** 实时键盘联动入口：处理本机全局按键事件与 DebugPanel 模拟测试按键 */
+function handleKeyboardInput(ev: KeyboardInputEvent, fromDebug = false): void {
+  if (!fromDebug && !keyboardFollowEnabled.value) return;
+  if (!canActNow() || isSideHidden.value || isDragging.value) return;
+  const machine = canvasRef.value?.getMachine();
+  if (!machine) return;
+
+  // 若正在屏幕散步，先干净停步落盘再切入实时敲键盘
+  if (petState.value === 'walking' || walkController?.isWalking()) {
+    walkController?.stop(true);
+    walkDirection.value = null;
+  }
+
+  if (machine.getState() === 'typing') {
+    machine.keepAlive('typing');
+  } else {
+    const entered = machine.forceState('typing', fromDebug ? 'debug' : 'user');
+    if (!entered && machine.getState() !== 'typing') return;
+  }
+
+  canvasRef.value?.triggerKeystroke(ev);
+  behaviorScheduler?.notifyUserInteraction();
+}
+
+function handleSimulatedKeyInput(ev: KeyboardInputEvent): void {
+  handleKeyboardInput(ev, true);
+}
+
 // ---- 气泡与音频辅助 ----------------------------------------------------
 
 function clearDialogueTimer(): void {
@@ -326,39 +383,83 @@ function clearDialogueTimer(): void {
   }
 }
 
+function clearDragDialogueTimers(): void {
+  if (dragDialogueRefreshTimer) {
+    clearTimeout(dragDialogueRefreshTimer);
+    dragDialogueRefreshTimer = null;
+  }
+  if (dragDropHideTimer) {
+    clearTimeout(dragDropHideTimer);
+    dragDropHideTimer = null;
+  }
+}
+
 function hideDialogue(): void {
   clearDialogueTimer();
+  clearDragDialogueTimers();
   dialogueVisible.value = false;
 }
 
-function canActNow(): boolean {
+function canShowDialogue(allowDuringDrag = false): boolean {
   if (!config.value) return false;
   if (isPaused.value || isSuspended.value || isHidden.value || isFullscreenHidden.value) {
     return false;
   }
-  if (isDragging.value) return false;
+  if (isDragging.value && !allowDuringDrag) return false;
   return true;
+}
+
+function canActNow(): boolean {
+  return canShowDialogue(false);
 }
 
 function showDialogueForState(
   state: PetState,
-  opts: { ignoreCooldownIfEmpty?: boolean; playNotification?: boolean } = {},
+  opts: {
+    ignoreCooldownIfEmpty?: boolean;
+    playNotification?: boolean;
+    silent?: boolean;
+    allowDuringDrag?: boolean;
+    durationMs?: number;
+  } = {},
 ): void {
-  if (!canActNow()) return;
+  if (!canShowDialogue(Boolean(opts.allowDuringDrag))) return;
   const picked = dialogueStore.pick(state, new Date(), {
     ignoreCooldownIfEmpty: opts.ignoreCooldownIfEmpty,
   });
   if (!picked) return;
   clearDialogueTimer();
+  if (dragDropHideTimer) {
+    clearTimeout(dragDropHideTimer);
+    dragDropHideTimer = null;
+  }
   currentDialogue.value = picked;
   dialogueVisible.value = true;
-  if (opts.playNotification !== false && picked.sound === 'notification') {
+  if (!opts.silent && opts.playNotification !== false && picked.sound === 'notification') {
     sound.play('notification');
   }
-  const durationMs = Math.min(6000, Math.max(2800, picked.text.length * 220));
+  const durationMs =
+    opts.durationMs ?? Math.min(6000, Math.max(2800, picked.text.length * 220));
   dialogueTimer = setTimeout(() => {
     dialogueVisible.value = false;
   }, durationMs);
+}
+
+/** 拖动期间静默弹出被抓台词，连续拖动超过 4.5s 自动静音换下一句 */
+function showDraggingDialogue(): void {
+  clearDragDialogueTimers();
+  showDialogueForState('dragging', {
+    ignoreCooldownIfEmpty: true,
+    silent: true,
+    allowDuringDrag: true,
+    durationMs: DRAG_DIALOGUE_REFRESH_MS + 600,
+  });
+  dragDialogueRefreshTimer = setTimeout(() => {
+    dragDialogueRefreshTimer = null;
+    if (isDragging.value) {
+      showDraggingDialogue();
+    }
+  }, DRAG_DIALOGUE_REFRESH_MS);
 }
 
 // ---- 侧边 / 顶部倒挂隐藏（约 2/3 脑袋探出）三段交互 ---------------------
@@ -598,7 +699,6 @@ function onAdapterReady(payload: { kind: RendererKind; reason: string }): void {
 }
 
 const LONG_SOUND_STATES: ReadonlySet<PetState> = new Set([
-  'typing',
   'listeningMusic',
   'yawning',
   'sleeping',
@@ -695,7 +795,7 @@ function onStateChange(payload: { current: PetState; history: StateChange[] }): 
   }
 
   if (reason === 'drag-start') {
-    hideDialogue();
+    // 拖动全程静音且保留 onDragChange 立即弹出的被抓台词气泡，绝不覆盖隐藏
     return;
   }
   if (reason === 'user' || reason === 'debug') {
@@ -713,6 +813,13 @@ function onStateChange(payload: { current: PetState; history: StateChange[] }): 
   };
 
   switch (payload.current) {
+    case 'dragging':
+      showDialogueForState('dragging', {
+        ignoreCooldownIfEmpty: true,
+        silent: true,
+        allowDuringDrag: true,
+      });
+      break;
     case 'observing':
       // 用户单击已在 handlePetClick 播放单声温润 click，避免 click + pop + notification 叠响
       if (reason !== 'user') sound.play('pop');
@@ -739,8 +846,13 @@ function onStateChange(payload: { current: PetState; history: StateChange[] }): 
       maybeSpeak('listeningMusic', 0.68, false);
       break;
     case 'typing':
-      sound.play('typing');
-      maybeSpeak('typing', 0.72, false);
+      // 实时敲键盘联动：不再播放循环假键盘音（不干扰用户真实敲键声），低频尊重冷却轻弹一句
+      if (reason !== 'debug' && Math.random() < 0.25) {
+        showDialogueForState('typing', {
+          ignoreCooldownIfEmpty: false,
+          playNotification: false,
+        });
+      }
       break;
     case 'thinking':
       maybeSpeak('thinking', 0.65, reason !== 'user');
@@ -845,11 +957,23 @@ useWindowDrag(() => petRef.value, {
       behaviorScheduler?.cancelAutoRevealFromSideHide();
       walkController?.stop(false);
       walkDirection.value = null;
-      sound.stop(80);
-      hideDialogue();
-      sound.play('drag-start');
+      // 拖动全程完全静音：立即停掉打字/听歌/打哈欠等长音效，不播 drag-start，并静音弹出被抓台词
+      sound.stop(120);
+      showDraggingDialogue();
     } else {
-      sound.play('drag-drop');
+      // 松手全程静音（不播 drag-drop）；被抓气泡柔和停留约 1s 后自然收起
+      // 按快照比对旧台词对象：即使松手后立即切入 sideHiding 且未弹出新台词，也能准时回收旧拖动气泡
+      clearDragDialogueTimers();
+      if (dialogueVisible.value) {
+        clearDialogueTimer();
+        const droppedDialogue = currentDialogue.value;
+        dragDropHideTimer = setTimeout(() => {
+          dragDropHideTimer = null;
+          if (!isDragging.value && currentDialogue.value === droppedDialogue) {
+            hideDialogue();
+          }
+        }, DRAG_DROP_BUBBLE_LINGER_MS);
+      }
     }
   },
 });
@@ -882,6 +1006,7 @@ let unsubPower: (() => void) | null = null;
 let unsubFullscreen: (() => void) | null = null;
 let unsubSideHide: (() => void) | null = null;
 let unsubTrayAction: (() => void) | null = null;
+let unsubKeyboard: (() => void) | null = null;
 
 onMounted(async () => {
   if (viewMode === 'settings') return;
@@ -925,6 +1050,9 @@ onMounted(async () => {
         walkDirection.value = null;
         canvasRef.value?.getMachine()?.forceState('idle', 'system');
       }
+      if (!next.settings.keyboardFollow && canvasRef.value?.getMachine()?.getState() === 'typing') {
+        canvasRef.value?.getMachine()?.forceState('idle', 'system');
+      }
     });
 
     unsubPos = window.xxl.onPositionUpdate((payload) => {
@@ -964,6 +1092,10 @@ onMounted(async () => {
 
     unsubSideHide = window.xxl.onSideHideChanged((next) => {
       void applySideHideStateFromMain(next);
+    });
+
+    unsubKeyboard = window.xxl.onKeyboardInput((ev) => {
+      handleKeyboardInput(ev, false);
     });
 
     unsubTrayAction = window.xxl.onTrayAction((action: TrayAction, state?: PetState) => {
@@ -1025,17 +1157,18 @@ watch(
     ] as const,
   ([p, s, h, fs, d]) => {
     if (p || s || h || fs || d) {
-      hideDialogue();
+      // 仅系统暂停/挂起/隐藏/全屏时立即清空气泡；拖动中保持“又被抓到了！”等静默气泡可见
+      if (p || s || h || fs) hideDialogue();
+      sound.stop(120);
       clearActionBarHideTimer();
       actionBarHoverOpen.value = false;
-      if (!d) sound.stop(140);
       if (walkController?.isWalking()) {
         walkController.stop(!d && !fs);
         walkDirection.value = null;
       }
       if (!d) {
         const machine = canvasRef.value?.getMachine();
-        if (machine?.getState() === 'walking') {
+        if (machine?.getState() === 'walking' || machine?.getState() === 'typing') {
           machine.forceState('idle', 'system');
         }
       }
@@ -1049,6 +1182,7 @@ watch(
 onBeforeUnmount(() => {
   window.removeEventListener('wheel', onWheel);
   clearDialogueTimer();
+  clearDragDialogueTimers();
   clearSideHideRetreatTimer();
   clearActionBarHideTimer();
   walkController?.stop(false);
@@ -1061,6 +1195,7 @@ onBeforeUnmount(() => {
   unsubFullscreen?.();
   unsubSideHide?.();
   unsubTrayAction?.();
+  unsubKeyboard?.();
 });
 </script>
 

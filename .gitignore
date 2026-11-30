@@ -18,3 +18,7 @@ Thumbs.db
 
 # electron
 release/
+
+# python
+__pycache__/
+*.pyc

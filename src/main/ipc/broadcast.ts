@@ -3,6 +3,7 @@ import { IPC_CHANNELS } from '@shared/constants/channels.js';
 import type {
   AppConfig,
   EdgeSide,
+  KeyboardInputEvent,
   PetState,
   PositionPayload,
   SideHideState,
@@ -48,4 +49,8 @@ export function broadcastTrayAction(action: TrayAction, state?: PetState): void 
 
 export function broadcastFullscreen(active: boolean): void {
   sendToAllWindows(IPC_CHANNELS.SYSTEM_FULLSCREEN_CHANGED, { active });
+}
+
+export function broadcastKeyboardInput(ev: KeyboardInputEvent): void {
+  sendToAllWindows(IPC_CHANNELS.SYSTEM_KEYBOARD_INPUT, ev);
 }

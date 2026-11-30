@@ -101,3 +101,12 @@ export interface WorkAreaInfo {
 export interface ConfigResetPayload {
   resetPosition?: boolean;
 }
+
+export interface KeyboardInputEvent {
+  key: string;
+  code: string;
+  hand: 'left' | 'right';
+  row: number;
+  colNorm: number;
+  ts: number;
+}

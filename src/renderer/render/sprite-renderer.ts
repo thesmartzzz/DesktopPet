@@ -2,7 +2,7 @@ import type { PetRenderer, RendererSideHideOptions } from './pet-renderer';
 import type { SpritePose } from '../anim/pose-controller';
 import { NEUTRAL_POSE } from '../anim/pose-controller';
 import type { PetState } from '../state/pet-state-machine';
-import type { SideHideSide, SpriteMask } from '@shared/types/index.js';
+import type { KeyboardInputEvent, SideHideSide, SpriteMask } from '@shared/types/index.js';
 import { petRenderConfig } from './config';
 import {
   buildFxLayerMarkup,
@@ -10,6 +10,8 @@ import {
   ensurePetFxStyles,
   type WalkDirection,
 } from './pet-props-svg';
+import { EyeTrackerRig } from './eye-tracker-rig';
+import { TypingKeyboardRig } from './typing-keyboard-rig';
 
 type SpriteName =
   | 'idle'
@@ -21,10 +23,14 @@ type SpriteName =
   | 'walk_0'
   | 'walk_1'
   | 'walk_2'
-  | 'walk_3';
+  | 'walk_3'
+  | 'typing_rest'
+  | 'typing_l'
+  | 'typing_r';
 
 const WALK_SPRITES: readonly SpriteName[] = ['walk_0', 'walk_1', 'walk_2', 'walk_3'];
-const OPTIONAL_SPRITES: ReadonlySet<SpriteName> = new Set(WALK_SPRITES);
+const TYPING_SPRITES: readonly SpriteName[] = ['typing_rest', 'typing_l', 'typing_r'];
+const OPTIONAL_SPRITES: ReadonlySet<SpriteName> = new Set([...WALK_SPRITES, ...TYPING_SPRITES]);
 
 const SPRITE_FILES: Record<SpriteName, string> = {
   idle: 'idle.png',
@@ -37,6 +43,9 @@ const SPRITE_FILES: Record<SpriteName, string> = {
   walk_1: 'walk_1.png',
   walk_2: 'walk_2.png',
   walk_3: 'walk_3.png',
+  typing_rest: 'typing_rest.png',
+  typing_l: 'typing_l.png',
+  typing_r: 'typing_r.png',
 };
 
 /** 闭眼或不宜切半睁眼眨眼的精灵图集合，彻底避免闭眼态误触 blink 穿帮 */
@@ -55,7 +64,7 @@ const STATE_TO_SPRITE: Record<PetState, SpriteName> = {
   stretching: 'smile',
   happy: 'click',
   dragging: 'drag',
-  typing: 'idle',
+  typing: 'typing_rest',
 };
 
 // 姿态位移的参考基准：图片按 contain 绘制的正方形边长 400px
@@ -80,8 +89,11 @@ export class SpriteRenderer implements PetRenderer {
   private clipShiftEl: HTMLDivElement | null = null;
   private rigEl: HTMLDivElement | null = null;
   private img: HTMLImageElement | null = null;
+  private eyeRig: EyeTrackerRig | null = null;
+  private typingRig: TypingKeyboardRig | null = null;
   private propsEl: HTMLDivElement | null = null;
   private fxEl: HTMLDivElement | null = null;
+  private fxStaticEl: HTMLDivElement | null = null;
 
   private cache = new Map<SpriteName, HTMLImageElement>();
   private masks = new Map<SpriteName, SpriteMask>();
@@ -89,6 +101,8 @@ export class SpriteRenderer implements PetRenderer {
   private currentState: PetState = 'idle';
   private currentSprite: SpriteName = 'idle';
   private baseSprite: SpriteName = 'idle';
+  private eyeTrackingEnabled = true;
+  private paused = false;
   private idleFallbackApplied = false;
   private ready = false;
   private destroyed = false;
@@ -108,6 +122,8 @@ export class SpriteRenderer implements PetRenderer {
   };
   private walkDirection: WalkDirection = 'right';
   private walkFrameIndex: 0 | 1 | 2 | 3 = 0;
+  private typingHandPose: 'rest' | 'left' | 'right' = 'rest';
+  private lastTypingTapAt = 0;
   private thinkingIdea = false;
   private accessoryOverride: { headphone?: boolean; laptop?: boolean } = {};
 
@@ -120,6 +136,10 @@ export class SpriteRenderer implements PetRenderer {
 
   private blinkTimer: ReturnType<typeof setTimeout> | null = null;
   private thinkingSquintTimer: ReturnType<typeof setTimeout> | null = null;
+  private typingHandResetTimer: ReturnType<typeof setTimeout> | null = null;
+  private typingQuickLiftTimer: ReturnType<typeof setTimeout> | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  private onWindowResize: (() => void) | null = null;
 
   constructor(opts: SpriteRendererOptions) {
     this.root = opts.root;
@@ -131,9 +151,9 @@ export class SpriteRenderer implements PetRenderer {
     ensurePetFxStyles();
     this.buildDom();
     if (petRenderConfig.preloadSprites) {
-      await this.preloadAll();
+      await Promise.all([this.preloadAll(), this.eyeRig?.preloadAll()]);
     } else {
-      await this.loadSprite('idle');
+      await Promise.all([this.loadSprite('idle'), this.eyeRig?.preloadAll()]);
     }
     this.applyTransform();
     this.setSpriteImmediate('idle');
@@ -153,9 +173,14 @@ export class SpriteRenderer implements PetRenderer {
     if (state === 'walking') {
       this.walkFrameIndex = 0;
     }
+    if (state !== 'typing') {
+      this.clearTypingTimers();
+      this.typingHandPose = 'rest';
+    }
     this.clearBlinkTimer();
     this.updateBaseSprite();
     this.syncOverlays();
+    this.syncKeyboardVisibility();
     this.applyTransform();
   }
 
@@ -197,7 +222,99 @@ export class SpriteRenderer implements PetRenderer {
   setAccessoryOverride(name: 'headphone' | 'laptop', visible: boolean | undefined): void {
     if (this.destroyed) return;
     this.accessoryOverride[name] = visible;
+    this.updateBaseSprite();
     this.syncOverlays();
+    this.syncKeyboardVisibility();
+  }
+
+  triggerKeystroke(ev: KeyboardInputEvent): void {
+    if (this.destroyed || this.paused) return;
+    const now = performance.now();
+    this.typingRig?.triggerKeystroke(ev, now);
+
+    const nextHand: 'left' | 'right' = ev.hand === 'right' ? 'right' : 'left';
+    const isSameHandRapid = this.typingHandPose === nextHand && now - this.lastTypingTapAt < 180;
+    this.lastTypingTapAt = now;
+    this.clearTypingTimers();
+
+    const armRestReset = (): void => {
+      this.typingHandResetTimer = setTimeout(() => {
+        this.typingHandResetTimer = null;
+        if (this.destroyed || this.paused) return;
+        this.typingHandPose = 'rest';
+        this.updateBaseSprite();
+      }, 135);
+    };
+
+    if (isSameHandRapid) {
+      // 同手高频连打时先短促抬手 32ms 再干脆落下，保持敲击节奏灵动不僵硬
+      this.typingHandPose = 'rest';
+      this.updateBaseSprite();
+      this.typingQuickLiftTimer = setTimeout(() => {
+        this.typingQuickLiftTimer = null;
+        if (this.destroyed || this.paused) return;
+        if (this.currentState !== 'typing' && this.accessoryOverride.laptop !== true) return;
+        this.typingHandPose = nextHand;
+        this.updateBaseSprite();
+        armRestReset();
+      }, 32);
+    } else {
+      this.typingHandPose = nextHand;
+      this.updateBaseSprite();
+      armRestReset();
+    }
+  }
+
+  tickTyping(dt: number, now: number): void {
+    if (this.destroyed) return;
+    this.typingRig?.tick(dt, now);
+  }
+
+  isTypingAnimating(): boolean {
+    if (this.destroyed || !this.typingRig) return false;
+    return this.typingRig.isAnimating();
+  }
+
+  setPaused(paused: boolean): void {
+    if (this.destroyed || paused === this.paused) return;
+    this.paused = paused;
+    if (paused) {
+      // 暂停/挂起/隐藏/全屏停帧时 rAF 已停止，立即同步清理瞬态气泡/胶囊并归位打字手势
+      this.clearTypingTimers();
+      this.typingHandPose = 'rest';
+      this.typingRig?.setVisible(false, true);
+      this.updateBaseSprite();
+    } else {
+      this.syncKeyboardVisibility();
+      this.updateBaseSprite();
+    }
+  }
+
+  setEyeTarget(nx: number, ny: number): void {
+    if (this.destroyed) return;
+    this.eyeRig?.setTarget(nx, ny);
+  }
+
+  setEyeTrackingEnabled(enabled: boolean): void {
+    if (this.destroyed) return;
+    this.eyeTrackingEnabled = enabled;
+    this.eyeRig?.setEnabled(enabled);
+  }
+
+  tickEyeTracking(dt: number): void {
+    if (this.destroyed || !this.eyeRig || !this.rigEl) return;
+    this.eyeRig.update(
+      dt,
+      this.pose.rotationDeg,
+      this.transform.flipX,
+      this.rigEl.offsetWidth,
+      this.rigEl.offsetHeight,
+    );
+  }
+
+  isEyeAnimating(): boolean {
+    if (this.destroyed || !this.eyeRig) return false;
+    return this.eyeRig.isAnimating();
   }
 
   setScale(scale: number): void {
@@ -208,6 +325,7 @@ export class SpriteRenderer implements PetRenderer {
   setFlipX(flip: boolean): void {
     if (this.transform.flipX === flip) return;
     this.transform.flipX = flip;
+    this.typingRig?.setFlipX(flip);
     this.applyTransform();
   }
 
@@ -219,17 +337,30 @@ export class SpriteRenderer implements PetRenderer {
   }
 
   /**
-   * 顶部倒挂（side === 'top'）或正在 180° 翻转过渡时，旋转中心为底框精灵视觉中心 (0.5W, H - 0.5W)；
-   * 其余状态与左右 ±19° 歪头均以底部中心 (0.5W, H) 为旋转原点。
+   * 统一计算 .pet-rig 变换原点（applyTransform 与 hitTest 共享，绝不漂移）：
+   * - dragging（被拎起悬空）：顶部衣领/头顶支点 (0.54W, H - 0.78*drawn)，实现真实钟摆摆动
+   * - side === 'top' 或 180° 翻转过渡：底框精灵视觉中心 (0.5W, H - 0.5*drawn)
+   * - 其余状态与左右 ±19° 歪头：底部中心 (0.5W, H)
    */
-  private usesSpriteCenterOrigin(): boolean {
-    return this.sideHide.side === 'top' || Math.abs(this.pose.rotationDeg) > 45;
+  private resolveTransformOrigin(w: number, h: number): { ox: number; oy: number; css: string } {
+    const drawn = Math.min(w, h);
+    if (this.currentState === 'dragging' && w > 0 && h > 0) {
+      const ox = w * 0.54;
+      const oy = h - drawn * 0.78;
+      return { ox, oy, css: `${ox.toFixed(2)}px ${oy.toFixed(2)}px` };
+    }
+    if ((this.sideHide.side === 'top' || Math.abs(this.pose.rotationDeg) > 45) && w > 0 && h > 0) {
+      const ox = w / 2;
+      const oy = h - drawn / 2;
+      return { ox, oy, css: `${ox.toFixed(2)}px ${oy.toFixed(2)}px` };
+    }
+    return { ox: w / 2, oy: h, css: 'center bottom' };
   }
 
   /**
    * 光标是否落在角色身上（窗口客户区坐标）。
    * - 支持 CSS 裁切模式下的水平 clipOffsetPx + 垂直 clipOffsetYPx 逆补偿与窗口边界裁切
-   * - 支持顶部倒挂绕精灵中心 (0.5W, H - 0.5W) 旋转 180° 的完整逆变换
+   * - 支持顶部倒挂 180° 精灵中心原点 & 拖动顶部衣领拎起支点的完整逆变换
    * - 按 PNG 的 alpha 掩码判断，周围透明区域点击穿透
    */
   hitTest(clientX: number, clientY: number): boolean {
@@ -255,11 +386,9 @@ export class SpriteRenderer implements PetRenderer {
 
     // 依次撤销姿态位移、旋转、缩放（与 applyTransform 使用完全一致的旋转原点）
     const unit = this.unitScale();
-    const useCenterOrigin = this.usesSpriteCenterOrigin();
-    const originX = box.left + box.width / 2;
-    const originY = useCenterOrigin
-      ? box.top + box.height - drawn / 2
-      : box.top + box.height;
+    const { ox, oy } = this.resolveTransformOrigin(box.width, box.height);
+    const originX = box.left + ox;
+    const originY = box.top + oy;
 
     const movedX = unshiftedClientX - this.pose.offsetX * unit - originX;
     const movedY = unshiftedClientY - this.pose.offsetY * unit - originY;
@@ -267,13 +396,15 @@ export class SpriteRenderer implements PetRenderer {
     const cos = Math.cos(a);
     const sin = Math.sin(a);
     const s = this.transform.scale;
-    const x = originX + (movedX * cos - movedY * sin) / (this.pose.scaleX * s);
-    const y = originY + (movedX * sin + movedY * cos) / (this.pose.scaleY * s);
+    // 将 flipX 直接合入 sx，保证在任意非居中 transformOrigin（如 dragging 0.54W）下与 applyTransform 严格互逆
+    const sx = (this.transform.flipX ? -1 : 1) * this.pose.scaleX * s;
+    const sy = this.pose.scaleY * s;
+    const x = originX + (movedX * cos - movedY * sin) / sx;
+    const y = originY + (movedX * sin + movedY * cos) / sy;
 
     // object-fit: contain + 底部居中：图片实际绘制在底部对齐的中央正方形里
-    let u = (x - (box.left + (box.width - drawn) / 2)) / drawn;
+    const u = (x - (box.left + (box.width - drawn) / 2)) / drawn;
     const v = (y - (box.top + box.height - drawn)) / drawn;
-    if (this.transform.flipX) u = 1 - u;
     if (u < 0 || u >= 1 || v < 0 || v >= 1) return false;
 
     const mask = this.masks.get(this.currentSprite) ?? this.masks.get('idle');
@@ -294,8 +425,8 @@ export class SpriteRenderer implements PetRenderer {
     if (this.destroyed || !this.ready) return;
     if (this.blinkTimer) return;
     if (CLOSED_EYE_SPRITES.has(this.baseSprite)) return;
-    // 行走切帧时避免 blink.png 站姿腿部闪现，专注平滑步态循环
-    if (this.currentState === 'walking') return;
+    // 行走/打字态避免 blink.png 站姿垂手闪现，保持步态与原画迷你键盘连续无闪烁
+    if (this.currentState === 'walking' || this.currentState === 'typing') return;
 
     const { blinkFrameMs } = petRenderConfig.timing;
     this.setSpriteImmediate('blink');
@@ -310,6 +441,12 @@ export class SpriteRenderer implements PetRenderer {
     this.destroyed = true;
     this.clearBlinkTimer();
     this.clearThinkingSquint();
+    this.clearTypingTimers();
+    this.disconnectResizeObserver();
+    this.eyeRig?.destroy();
+    this.eyeRig = null;
+    this.typingRig?.destroy();
+    this.typingRig = null;
     if (this.clipStageEl && this.clipStageEl.parentElement === this.root) {
       this.root.removeChild(this.clipStageEl);
     }
@@ -319,6 +456,7 @@ export class SpriteRenderer implements PetRenderer {
     this.img = null;
     this.propsEl = null;
     this.fxEl = null;
+    this.fxStaticEl = null;
     this.cache.clear();
     this.masks.clear();
   }
@@ -332,11 +470,36 @@ export class SpriteRenderer implements PetRenderer {
     return 'idle';
   }
 
+  private resolveTypingSprite(): SpriteName {
+    const preferred: SpriteName =
+      this.typingHandPose === 'left'
+        ? 'typing_l'
+        : this.typingHandPose === 'right'
+          ? 'typing_r'
+          : 'typing_rest';
+    const cached = this.cache.get(preferred);
+    if (cached && cached.complete && cached.naturalWidth > 0) {
+      return preferred;
+    }
+    const rest = this.cache.get('typing_rest');
+    if (rest && rest.complete && rest.naturalWidth > 0) {
+      return 'typing_rest';
+    }
+    return 'idle';
+  }
+
   private updateBaseSprite(): void {
     let target: SpriteName = STATE_TO_SPRITE[this.currentState] ?? 'idle';
 
     if (this.currentState === 'walking') {
       target = this.resolveWalkSprite();
+    } else if (this.paused && this.currentState === 'typing') {
+      target = 'idle';
+    } else if (
+      !this.paused &&
+      (this.currentState === 'typing' || this.accessoryOverride.laptop === true)
+    ) {
+      target = this.resolveTypingSprite();
     } else if (this.currentState === 'sideHiding' && this.sideHide.peeking) {
       target = 'smile';
     } else if (this.currentState === 'thinking' && this.thinkingIdea) {
@@ -386,6 +549,17 @@ export class SpriteRenderer implements PetRenderer {
     if (this.blinkTimer) {
       clearTimeout(this.blinkTimer);
       this.blinkTimer = null;
+    }
+  }
+
+  private clearTypingTimers(): void {
+    if (this.typingHandResetTimer) {
+      clearTimeout(this.typingHandResetTimer);
+      this.typingHandResetTimer = null;
+    }
+    if (this.typingQuickLiftTimer) {
+      clearTimeout(this.typingQuickLiftTimer);
+      this.typingQuickLiftTimer = null;
     }
   }
 
@@ -444,9 +618,13 @@ export class SpriteRenderer implements PetRenderer {
     propsLayer.style.pointerEvents = 'none';
 
     rig.appendChild(el);
+    // 眼部分层紧贴底图之上、赛璐璐道具层之下，避免遮挡笔记本光晕与拖动额头汗滴
+    const eyeRig = new EyeTrackerRig(rig);
+    eyeRig.setEnabled(this.eyeTrackingEnabled);
+    this.eyeRig = eyeRig;
     rig.appendChild(propsLayer);
 
-    // Layer 2: .pet-fx-layer（不随 flipX 镜像，避免代码/音符/Zzz 文字反向）
+    // Layer 2: .pet-fx-layer（不随 flipX 镜像，避免字母/音符/Zzz 文字反向）
     const fxLayer = document.createElement('div');
     fxLayer.setAttribute('data-pet-fx', '1');
     fxLayer.style.position = 'absolute';
@@ -456,6 +634,21 @@ export class SpriteRenderer implements PetRenderer {
     fxLayer.style.transformOrigin = 'center bottom';
     fxLayer.style.willChange = 'transform';
     fxLayer.style.pointerEvents = 'none';
+
+    // 独立静态粒子子层（syncOverlays 只改其 innerHTML，绝不冲掉 TypingKeyboardRig 的持久化 DOM）
+    const fxStaticLayer = document.createElement('div');
+    fxStaticLayer.setAttribute('data-pet-fx-static', '1');
+    fxStaticLayer.style.position = 'absolute';
+    fxStaticLayer.style.inset = '0';
+    fxStaticLayer.style.width = '100%';
+    fxStaticLayer.style.height = '100%';
+    fxStaticLayer.style.pointerEvents = 'none';
+    fxLayer.appendChild(fxStaticLayer);
+
+    // 实时打字 Layer 2 字母气泡与胶囊装配器（仅挂于 fxLayer 永不镜像；键盘与双手由原画精灵 typing_rest/l/r 呈现）
+    const typingRig = new TypingKeyboardRig(fxLayer);
+    typingRig.setFlipX(this.transform.flipX);
+    this.typingRig = typingRig;
 
     shift.appendChild(rig);
     shift.appendChild(fxLayer);
@@ -468,10 +661,54 @@ export class SpriteRenderer implements PetRenderer {
     this.img = el;
     this.propsEl = propsLayer;
     this.fxEl = fxLayer;
+    this.fxStaticEl = fxStaticLayer;
+
+    this.attachResizeObserver(rig);
+  }
+
+  private attachResizeObserver(rig: HTMLDivElement): void {
+    this.disconnectResizeObserver();
+    const handleResize = (): void => {
+      if (this.destroyed) return;
+      this.applyTransform();
+    };
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(handleResize);
+      observer.observe(rig);
+      this.resizeObserver = observer;
+    } else {
+      this.onWindowResize = handleResize;
+      window.addEventListener('resize', handleResize);
+    }
+  }
+
+  private disconnectResizeObserver(): void {
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
+    }
+    if (this.onWindowResize) {
+      window.removeEventListener('resize', this.onWindowResize);
+      this.onWindowResize = null;
+    }
+  }
+
+  private syncKeyboardVisibility(immediate = false): void {
+    if (!this.typingRig) return;
+    const show =
+      !this.paused &&
+      (this.accessoryOverride.laptop !== undefined
+        ? this.accessoryOverride.laptop
+        : this.currentState === 'typing');
+    const snapHide =
+      immediate ||
+      this.paused ||
+      (!show && (this.currentState === 'dragging' || this.currentState === 'sideHiding'));
+    this.typingRig.setVisible(show, snapHide);
   }
 
   private syncOverlays(): void {
-    if (!this.propsEl || !this.fxEl) return;
+    if (!this.propsEl || !this.fxStaticEl) return;
     const ctx = {
       state: this.currentState,
       sideHideSide: this.sideHide.side as SideHideSide,
@@ -490,7 +727,7 @@ export class SpriteRenderer implements PetRenderer {
     const fxMarkup = buildFxLayerMarkup(ctx);
     if (fxMarkup !== this.lastFxMarkup) {
       this.lastFxMarkup = fxMarkup;
-      this.fxEl.innerHTML = fxMarkup;
+      this.fxStaticEl.innerHTML = fxMarkup;
     }
   }
 
@@ -568,6 +805,7 @@ export class SpriteRenderer implements PetRenderer {
     if (cached && cached.complete && cached.naturalWidth > 0) {
       this.img.src = cached.src;
       this.currentSprite = name;
+      this.eyeRig?.setSprite(name);
       return;
     }
     void this.loadSprite(name)
@@ -575,6 +813,7 @@ export class SpriteRenderer implements PetRenderer {
         if (this.destroyed || !this.img) return;
         this.img.src = loaded.src;
         this.currentSprite = name;
+        this.eyeRig?.setSprite(name);
       })
       .catch((err) => {
         if (!OPTIONAL_SPRITES.has(name)) {
@@ -592,6 +831,7 @@ export class SpriteRenderer implements PetRenderer {
       this.idleFallbackApplied = true;
       this.img.src = idle.src;
       this.currentSprite = 'idle';
+      this.eyeRig?.setSprite('idle');
       return;
     }
     console.error('[sprite-renderer] idle sprite unavailable, hiding pet');
@@ -611,11 +851,7 @@ export class SpriteRenderer implements PetRenderer {
     if (!this.rigEl) return;
     const w = this.rigEl.offsetWidth;
     const h = this.rigEl.offsetHeight;
-    const drawn = Math.min(w, h);
-    const originCss =
-      this.usesSpriteCenterOrigin() && w > 0 && h > 0
-        ? `${(w / 2).toFixed(2)}px ${(h - drawn / 2).toFixed(2)}px`
-        : 'center bottom';
+    const { css: originCss } = this.resolveTransformOrigin(w, h);
     if (originCss !== this.lastRigOriginCss) {
       this.lastRigOriginCss = originCss;
       this.rigEl.style.transformOrigin = originCss;
@@ -641,6 +877,8 @@ export class SpriteRenderer implements PetRenderer {
         this.fxEl.style.transform = fxCss;
       }
     }
+
+    this.eyeRig?.syncTransform(this.pose.rotationDeg, this.transform.flipX, w, h);
   }
 
   private updateWalkShadow(): void {

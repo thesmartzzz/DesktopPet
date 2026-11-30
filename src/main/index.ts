@@ -27,6 +27,11 @@ import {
   stopFullscreenWatcher,
   setFullscreenWatchEnabled,
 } from './system/fullscreen-watcher.js';
+import {
+  startKeyboardWatcher,
+  stopKeyboardWatcher,
+  setKeyboardWatchEnabled,
+} from './system/keyboard-watcher.js';
 
 let removeFullscreenConfigWatcher: (() => void) | null = null;
 
@@ -150,8 +155,12 @@ app
     });
     setFullscreenWatchEnabled(cfg.settings.autoHideFullscreen);
 
+    startKeyboardWatcher();
+    setKeyboardWatchEnabled(cfg.settings.keyboardFollow);
+
     removeFullscreenConfigWatcher = onConfigChangeMain((nextCfg) => {
       setFullscreenWatchEnabled(nextCfg.settings.autoHideFullscreen);
+      setKeyboardWatchEnabled(nextCfg.settings.keyboardFollow);
     });
   })
   .catch((err) => {
@@ -182,6 +191,7 @@ app.on('will-quit', () => {
     removeFullscreenConfigWatcher();
     removeFullscreenConfigWatcher = null;
   }
+  stopKeyboardWatcher(true);
   stopFullscreenWatcher();
   uninstallPowerMonitor();
   destroyTray();

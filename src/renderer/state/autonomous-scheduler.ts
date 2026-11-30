@@ -72,55 +72,51 @@ function randomInRange(minMs: number, maxMs: number): number {
 function timeOfDayWeights(now: Date): WeightedCandidate[] {
   const hour = now.getHours();
   if (hour >= 22 || hour < 6) {
-    // 深夜：更爱打哈欠、打盹与轻听歌
+    // 深夜：更爱打哈欠、打盹与轻听歌（typing 改为纯实时键盘联动驱动，不凭空随机假打字）
     return [
-      { state: 'yawning', weight: 28 },
-      { state: 'sleeping', weight: 22 },
-      { state: 'listeningMusic', weight: 14 },
-      { state: 'thinking', weight: 10 },
-      { state: 'typing', weight: 10 },
-      { state: 'stretching', weight: 8 },
+      { state: 'yawning', weight: 30 },
+      { state: 'sleeping', weight: 24 },
+      { state: 'listeningMusic', weight: 16 },
+      { state: 'thinking', weight: 12 },
+      { state: 'stretching', weight: 9 },
       { state: 'walking', weight: 6 },
       { state: 'sideHiding', weight: 5 },
       { state: 'peeking', weight: 4 },
     ];
   }
   if (hour >= 6 && hour < 9) {
-    // 清晨：伸懒腰、走走、打哈欠、开始敲代码
+    // 清晨：伸懒腰、走走、打哈欠、听歌
     return [
-      { state: 'stretching', weight: 22 },
-      { state: 'walking', weight: 18 },
-      { state: 'yawning', weight: 16 },
-      { state: 'typing', weight: 16 },
-      { state: 'listeningMusic', weight: 14 },
-      { state: 'thinking', weight: 10 },
-      { state: 'peeking', weight: 7 },
+      { state: 'stretching', weight: 25 },
+      { state: 'walking', weight: 21 },
+      { state: 'yawning', weight: 18 },
+      { state: 'listeningMusic', weight: 16 },
+      { state: 'thinking', weight: 12 },
+      { state: 'peeking', weight: 8 },
       { state: 'sideHiding', weight: 5 },
     ];
   }
   if (hour >= 18) {
-    // 傍晚：听歌、散步、伸懒腰、敲代码
+    // 傍晚：听歌、散步、伸懒腰、思考
     return [
-      { state: 'listeningMusic', weight: 24 },
-      { state: 'walking', weight: 20 },
-      { state: 'typing', weight: 16 },
-      { state: 'stretching', weight: 14 },
-      { state: 'thinking', weight: 12 },
-      { state: 'yawning', weight: 10 },
+      { state: 'listeningMusic', weight: 28 },
+      { state: 'walking', weight: 23 },
+      { state: 'stretching', weight: 16 },
+      { state: 'thinking', weight: 14 },
+      { state: 'yawning', weight: 11 },
       { state: 'sideHiding', weight: 6 },
       { state: 'peeking', weight: 6 },
     ];
   }
-  // 工作日间（09:00–18:00）：敲键盘、散步、思考、听歌
+  // 工作日间（09:00–18:00）：散步、思考、听歌、伸懒腰
   return [
-    { state: 'typing', weight: 26 },
-    { state: 'walking', weight: 20 },
-    { state: 'thinking', weight: 18 },
-    { state: 'listeningMusic', weight: 15 },
-    { state: 'stretching', weight: 12 },
-    { state: 'yawning', weight: 7 },
-    { state: 'peeking', weight: 6 },
-    { state: 'sideHiding', weight: 5 },
+    { state: 'walking', weight: 25 },
+    { state: 'thinking', weight: 24 },
+    { state: 'listeningMusic', weight: 20 },
+    { state: 'stretching', weight: 15 },
+    { state: 'yawning', weight: 8 },
+    { state: 'peeking', weight: 7 },
+    { state: 'sideHiding', weight: 6 },
   ];
 }
 

@@ -19,32 +19,6 @@ export interface PropsRenderContext {
 const STYLE_ID = 'xxl-pet-fx-keyframes';
 
 const FX_KEYFRAMES_CSS = `
-@keyframes xxl-tap-left {
-  0%, 100% { transform: translate(0px, 0px) rotate(0deg); }
-  35% { transform: translate(2px, -6px) rotate(-5deg); }
-  65% { transform: translate(1px, 2px) rotate(3deg); }
-}
-@keyframes xxl-tap-right {
-  0%, 100% { transform: translate(0px, 2px) rotate(2deg); }
-  40% { transform: translate(-2px, -6px) rotate(5deg); }
-  75% { transform: translate(-1px, 1px) rotate(-3deg); }
-}
-@keyframes xxl-screen-glow {
-  0%, 100% { opacity: 0.14; }
-  30% { opacity: 0.28; }
-  65% { opacity: 0.19; }
-}
-@keyframes xxl-key-spark {
-  0% { opacity: 0; transform: translateY(4px) scale(0.5); }
-  35% { opacity: 0.95; transform: translateY(-4px) scale(1); }
-  100% { opacity: 0; transform: translateY(-14px) scale(0.6); }
-}
-@keyframes xxl-float-code {
-  0% { opacity: 0; transform: translate(0px, 12px) scale(0.72); }
-  18% { opacity: 0.95; transform: translate(var(--dx, 4px), -8px) scale(1); }
-  80% { opacity: 0.85; transform: translate(calc(var(--dx, 4px) * 1.6), -58px) scale(0.95); }
-  100% { opacity: 0; transform: translate(calc(var(--dx, 4px) * 2), -76px) scale(0.8); }
-}
 @keyframes xxl-float-note {
   0% { opacity: 0; transform: translate(0px, 8px) rotate(-10deg) scale(0.65); }
   20% { opacity: 0.96; transform: translate(var(--dx, 10px), -14px) rotate(8deg) scale(1); }
@@ -86,6 +60,20 @@ const FX_KEYFRAMES_CSS = `
   50% { opacity: 1; transform: scale(1.1); }
   100% { opacity: 0.92; transform: scale(1); }
 }
+@keyframes xxl-sweat-drop {
+  0% { opacity: 0; transform: translateY(-4px) scale(0.76); }
+  20% { opacity: 0.96; transform: translateY(0px) scale(1); }
+  76% { opacity: 0.9; transform: translateY(15px) scale(0.96); }
+  100% { opacity: 0; transform: translateY(20px) scale(0.8); }
+}
+@keyframes xxl-kick-flutter {
+  0%, 100% { opacity: 0.88; transform: translate(0px, 0px) rotate(-5deg); }
+  50% { opacity: 0.35; transform: translate(2px, -3px) rotate(6deg); }
+}
+@keyframes xxl-lift-pulse {
+  0%, 100% { opacity: 0.82; transform: translateY(0px); }
+  50% { opacity: 0.42; transform: translateY(-3px); }
+}
 .xxl-rig-prop-svg,
 .xxl-fx-svg {
   position: absolute;
@@ -95,33 +83,10 @@ const FX_KEYFRAMES_CSS = `
   pointer-events: none;
   overflow: visible;
 }
-.xxl-tap-l {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: xxl-tap-left 0.19s ease-in-out infinite;
-}
-.xxl-tap-r {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: xxl-tap-right 0.22s ease-in-out infinite;
-}
-.xxl-screen-glow {
-  animation: xxl-screen-glow 0.9s ease-in-out infinite;
-}
-.xxl-key-spark {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: xxl-key-spark 0.55s ease-out infinite;
-}
 .xxl-hp-group {
   transform-box: fill-box;
   transform-origin: center;
   animation: xxl-headphone-beat 0.65s ease-in-out infinite;
-}
-.xxl-code-p {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: xxl-float-code 2.2s ease-out infinite;
 }
 .xxl-note-p {
   transform-box: fill-box;
@@ -156,6 +121,21 @@ const FX_KEYFRAMES_CSS = `
   transform-origin: center;
   animation: xxl-peek-pop 0.32s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
 }
+.xxl-sweat-p {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: xxl-sweat-drop 1.05s ease-in-out infinite;
+}
+.xxl-kick-p {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: xxl-kick-flutter 0.24s ease-in-out infinite;
+}
+.xxl-lift-p {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: xxl-lift-pulse 0.65s ease-in-out infinite;
+}
 `;
 
 export function ensurePetFxStyles(): void {
@@ -169,13 +149,10 @@ export function ensurePetFxStyles(): void {
 
 /**
  * Layer 1（随 .pet-rig 同步变换与 flipX）：
- * 严格按 512×512 精灵锚点对齐的赛璐璐道具 SVG（头戴耳机、银白笔记本与敲击双手）。
+ * 严格按 512×512 精灵锚点对齐的赛璐璐道具 SVG（头戴耳机、拖动拎起动感特效）。
+ * 实时打字键盘与动态敲击双手由独立零闪烁的 TypingKeyboardRig 负责渲染。
  */
 export function buildRigPropsMarkup(ctx: PropsRenderContext): string {
-  const showLaptop =
-    ctx.accessoryOverride?.laptop !== undefined
-      ? ctx.accessoryOverride.laptop
-      : ctx.state === 'typing';
   const showHeadphone =
     ctx.accessoryOverride?.headphone !== undefined
       ? ctx.accessoryOverride.headphone
@@ -226,80 +203,52 @@ export function buildRigPropsMarkup(ctx: PropsRenderContext): string {
     `);
   }
 
-  if (showLaptop) {
+  if (ctx.state === 'dragging') {
+    // Layer 1（随 .pet-rig 拎起上抬、拉伸和钟摆摆动同步移动）：
+    // 1) 头顶上方拎起提拉弧线  2) 右额头发际滑落汗滴  3) 左上惊慌短线  4) 伸手/双脚空中蹬腿动感线
     parts.push(`
-      <defs>
-        <linearGradient id="xxl-laptop-lid" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#F8FAFC" />
-          <stop offset="52%" stop-color="#E2E8F0" />
-          <stop offset="100%" stop-color="#CBD5E1" />
-        </linearGradient>
-        <linearGradient id="xxl-laptop-base" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stop-color="#CBD5E1" />
-          <stop offset="100%" stop-color="#94A3B8" />
-        </linearGradient>
-        <radialGradient id="xxl-screen-aura" cx="50%" cy="65%" r="55%">
-          <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.7" />
-          <stop offset="65%" stop-color="#93C5FD" stop-opacity="0.22" />
-          <stop offset="100%" stop-color="#93C5FD" stop-opacity="0" />
-        </radialGradient>
-      </defs>
       <g>
-        <ellipse class="xxl-screen-glow" cx="258" cy="176" rx="76" ry="44" fill="url(#xxl-screen-aura)" />
-        <g class="xxl-key-spark" style="animation-delay: 0s;">
-          <line x1="214" y1="268" x2="208" y2="258" stroke="#60A5FA" stroke-width="3" stroke-linecap="round" />
+        <!-- 头顶上方极简拎起悬浮提拉弧线 (x≈316, y≈4..22) -->
+        <g class="xxl-lift-p">
+          <path d="M 294 22 Q 316 4, 338 22" fill="none" stroke="#FFFFFF" stroke-width="6.5" stroke-linecap="round" opacity="0.88" />
+          <path d="M 294 22 Q 316 4, 338 22" fill="none" stroke="#60A5FA" stroke-width="3.2" stroke-linecap="round" />
+          <path d="M 304 12 L 316 3 L 328 12" fill="none" stroke="#3B82F6" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
         </g>
-        <g class="xxl-key-spark" style="animation-delay: 0.26s;">
-          <line x1="304" y1="268" x2="310" y2="258" stroke="#3B82F6" stroke-width="3" stroke-linecap="round" />
+        <!-- 人物右额头（右眉外上方发际角 x=360, y=114）下滑赛璐璐小汗滴：外层静态定位 + 内层 CSS 动画 -->
+        <g transform="translate(360, 114)">
+          <g class="xxl-sweat-p">
+            <path
+              d="M 0 -10.5 C 4.5 -2, 7.2 3, 7.2 6.6 C 7.2 10.6, 4 13, 0 13 C -4 13, -7.2 10.6, -7.2 6.6 C -7.2 3, -4.5 -2, 0 -10.5 Z"
+              fill="#60A5FA"
+              stroke="#241E1C"
+              stroke-width="2.6"
+              stroke-linejoin="round"
+            />
+            <ellipse cx="-2.4" cy="5.2" rx="1.8" ry="3.8" fill="#FFFFFF" opacity="0.9" transform="rotate(-12, -2.4, 5.2)" />
+          </g>
         </g>
-        <g class="xxl-tap-l">
-          <path
-            d="M 166 306 C 166 292, 186 286, 203 296 L 207 328 C 194 336, 174 334, 168 320 Z"
-            fill="#FFFFFF"
-            stroke="#241E1C"
-            stroke-width="3.6"
-            stroke-linejoin="round"
-          />
-          <path d="M 173 317 C 182 325, 194 326, 204 322" fill="none" stroke="#CBD5E1" stroke-width="3" stroke-linecap="round" />
-          <ellipse cx="206" cy="312" rx="12" ry="10" fill="#FDE3CE" stroke="#241E1C" stroke-width="3.4" />
-          <path d="M 206 307 L 214 309 M 207 313 L 215 314" stroke="#E5B08B" stroke-width="2" stroke-linecap="round" />
+        <!-- 头顶左侧惊慌小短线（外层静态定位 + 内层 CSS 动画） -->
+        <g transform="translate(242, 62)">
+          <g class="xxl-lift-p">
+            <line x1="0" y1="0" x2="-12" y2="-10" stroke="#FFFFFF" stroke-width="6.5" stroke-linecap="round" />
+            <line x1="0" y1="0" x2="-12" y2="-10" stroke="#FB923C" stroke-width="3.4" stroke-linecap="round" />
+            <line x1="-6" y1="12" x2="-20" y2="10" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" />
+            <line x1="-6" y1="12" x2="-20" y2="10" stroke="#FDBA74" stroke-width="3.2" stroke-linecap="round" />
+          </g>
         </g>
-        <g class="xxl-tap-r">
-          <path
-            d="M 352 306 C 352 292, 332 286, 315 296 L 311 328 C 324 336, 344 334, 350 320 Z"
-            fill="#FFFFFF"
-            stroke="#241E1C"
-            stroke-width="3.6"
-            stroke-linejoin="round"
-          />
-          <path d="M 345 317 C 336 325, 324 326, 314 322" fill="none" stroke="#CBD5E1" stroke-width="3" stroke-linecap="round" />
-          <ellipse cx="312" cy="312" rx="12" ry="10" fill="#FDE3CE" stroke="#241E1C" stroke-width="3.4" />
-          <path d="M 312 307 L 304 309 M 311 313 L 303 314" stroke="#E5B08B" stroke-width="2" stroke-linecap="round" />
+        <!-- 左伸手慌张小动感线 (x≈136, y≈226) -->
+        <g class="xxl-kick-p">
+          <path d="M 134 214 Q 124 226, 132 240" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" opacity="0.85" />
+          <path d="M 134 214 Q 124 226, 132 240" fill="none" stroke="#93C5FD" stroke-width="2.8" stroke-linecap="round" />
         </g>
-        <path
-          d="M 186 280 C 186 274, 191 270, 197 270 L 321 270 C 327 270, 332 274, 332 280 L 336 350 C 336 355, 332 359, 327 359 L 191 359 C 186 359, 182 355, 182 350 Z"
-          fill="url(#xxl-laptop-lid)"
-          stroke="#241E1C"
-          stroke-width="3.8"
-          stroke-linejoin="round"
-        />
-        <path d="M 206 274 L 246 274 L 214 355 L 192 355 Z" fill="#FFFFFF" opacity="0.45" />
-        <path
-          d="M 175 356 L 343 356 C 345 356, 346 363, 338 365 L 180 365 C 172 363, 173 356, 175 356 Z"
-          fill="url(#xxl-laptop-base)"
-          stroke="#241E1C"
-          stroke-width="3.4"
-          stroke-linejoin="round"
-        />
-        <g transform="translate(259, 314)">
-          <circle cx="0" cy="0" r="14" fill="#3B82F6" stroke="#1E3A8A" stroke-width="2.2" />
-          <path
-            d="M -6 -2 C -4 -7, 4 -7, 6 -2 C 7 1, 2 3, -1 2 C -4 1, -5 5, 1 6 C 4 6.5, 6 5, 7 4"
-            fill="none"
-            stroke="#FFFFFF"
-            stroke-width="3"
-            stroke-linecap="round"
-          />
+        <!-- 双脚空中蹬腿挣扎弧线 (左脚 x≈112,y≈428；右脚 x≈294,y≈462) -->
+        <g class="xxl-kick-p" style="animation-delay: 0s;">
+          <path d="M 110 416 Q 100 434, 112 450" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" opacity="0.85" />
+          <path d="M 110 416 Q 100 434, 112 450" fill="none" stroke="#60A5FA" stroke-width="2.8" stroke-linecap="round" />
+        </g>
+        <g class="xxl-kick-p" style="animation-delay: 0.12s;">
+          <path d="M 295 446 Q 305 462, 294 476" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" opacity="0.85" />
+          <path d="M 295 446 Q 305 462, 294 476" fill="none" stroke="#60A5FA" stroke-width="2.8" stroke-linecap="round" />
         </g>
       </g>
     `);
@@ -311,24 +260,13 @@ export function buildRigPropsMarkup(ctx: PropsRenderContext): string {
 
 /**
  * Layer 2（独立于 flipX，绝不镜像文字与符号）：
- * 代码粒子、音符、Zzz、思考云与灯泡、开心星心、行走地面投影与尘埃、侧边/顶部悬停惊喜线。
+ * 音符、Zzz、思考云与灯泡、开心星心、行走地面投影与尘埃、侧边/顶部悬停惊喜线。
+ * （实时敲键弹出字母气泡由 TypingKeyboardRig 的 Layer 2 独立驱动，避免 innerHTML 闪烁）
  */
 export function buildFxLayerMarkup(ctx: PropsRenderContext): string {
   const parts: string[] = [];
 
   switch (ctx.state) {
-    case 'typing':
-      parts.push(`
-        <g font-family="Consolas, 'Cascadia Code', monospace" font-weight="800" text-anchor="middle" paint-order="stroke">
-          <text class="xxl-code-p" x="190" y="254" font-size="22" fill="#2563EB" stroke="#FFFFFF" stroke-width="5" style="--dx:-12px; animation-delay:0s;">&lt;/&gt;</text>
-          <text class="xxl-code-p" x="326" y="246" font-size="22" fill="#3B82F6" stroke="#FFFFFF" stroke-width="5" style="--dx:14px; animation-delay:0.55s;">{ }</text>
-          <text class="xxl-code-p" x="236" y="240" font-size="20" fill="#0EA5E9" stroke="#FFFFFF" stroke-width="4.5" style="--dx:-6px; animation-delay:1.1s;">01</text>
-          <text class="xxl-code-p" x="292" y="256" font-size="22" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="5" style="--dx:10px; animation-delay:1.65s;">;</text>
-          <text class="xxl-code-p" x="262" y="232" font-size="18" fill="#6366F1" stroke="#FFFFFF" stroke-width="4.5" style="--dx:3px; animation-delay:0.85s;">fn</text>
-        </g>
-      `);
-      break;
-
     case 'listeningMusic':
       parts.push(`
         <g font-family="'Segoe UI Symbol', 'Segoe UI', sans-serif" font-weight="700" text-anchor="middle" paint-order="stroke">
@@ -367,21 +305,23 @@ export function buildFxLayerMarkup(ctx: PropsRenderContext): string {
           ${
             ctx.thinkingIdea
               ? `
-                <g class="xxl-bulb" transform="translate(396, 66)">
-                  <line x1="0" y1="-34" x2="0" y2="-44" stroke="#F59E0B" stroke-width="4" stroke-linecap="round" />
-                  <line x1="-26" y1="-22" x2="-34" y2="-29" stroke="#F59E0B" stroke-width="4" stroke-linecap="round" />
-                  <line x1="26" y1="-22" x2="34" y2="-29" stroke="#F59E0B" stroke-width="4" stroke-linecap="round" />
-                  <line x1="-32" y1="2" x2="-41" y2="2" stroke="#FBBF24" stroke-width="3.6" stroke-linecap="round" />
-                  <line x1="32" y1="2" x2="41" y2="2" stroke="#FBBF24" stroke-width="3.6" stroke-linecap="round" />
-                  <path
-                    d="M -18 -2 C -18 -14, -10 -22, 0 -22 C 10 -22, 18 -14, 18 -2 C 18 6, 11 11, 9 18 L -9 18 C -11 11, -18 6, -18 -2 Z"
-                    fill="#FDE047"
-                    stroke="#241E1C"
-                    stroke-width="3.6"
-                    stroke-linejoin="round"
-                  />
-                  <rect x="-8" y="18" width="16" height="6" rx="2" fill="#94A3B8" stroke="#241E1C" stroke-width="3" />
-                  <path d="M -4 4 C -3 -3, 3 -3, 4 4" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" />
+                <g transform="translate(396, 66)">
+                  <g class="xxl-bulb">
+                    <line x1="0" y1="-34" x2="0" y2="-44" stroke="#F59E0B" stroke-width="4" stroke-linecap="round" />
+                    <line x1="-26" y1="-22" x2="-34" y2="-29" stroke="#F59E0B" stroke-width="4" stroke-linecap="round" />
+                    <line x1="26" y1="-22" x2="34" y2="-29" stroke="#F59E0B" stroke-width="4" stroke-linecap="round" />
+                    <line x1="-32" y1="2" x2="-41" y2="2" stroke="#FBBF24" stroke-width="3.6" stroke-linecap="round" />
+                    <line x1="32" y1="2" x2="41" y2="2" stroke="#FBBF24" stroke-width="3.6" stroke-linecap="round" />
+                    <path
+                      d="M -18 -2 C -18 -14, -10 -22, 0 -22 C 10 -22, 18 -14, 18 -2 C 18 6, 11 11, 9 18 L -9 18 C -11 11, -18 6, -18 -2 Z"
+                      fill="#FDE047"
+                      stroke="#241E1C"
+                      stroke-width="3.6"
+                      stroke-linejoin="round"
+                    />
+                    <rect x="-8" y="18" width="16" height="6" rx="2" fill="#94A3B8" stroke="#241E1C" stroke-width="3" />
+                    <path d="M -4 4 C -3 -3, 3 -3, 4 4" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" />
+                  </g>
                 </g>
               `
               : `
@@ -442,12 +382,14 @@ export function buildFxLayerMarkup(ctx: PropsRenderContext): string {
     case 'sideHiding':
       if (ctx.sideHidePeeking && ctx.sideHideSide) {
         if (ctx.sideHideSide === 'top') {
-          // 顶部倒挂悬停被发现：在倒挂脑袋两侧弹出暖橙色小惊喜线
+          // 顶部倒挂悬停被发现：外层静态定位 + 内层 CSS 弹出动画
           parts.push(`
-            <g class="xxl-peek-mark" transform="translate(382, 416) rotate(24)">
-              <line x1="0" y1="-14" x2="14" y2="-24" stroke="#FB923C" stroke-width="5" stroke-linecap="round" />
-              <line x1="4" y1="0" x2="21" y2="-2" stroke="#FDBA74" stroke-width="5" stroke-linecap="round" />
-              <line x1="2" y1="14" x2="17" y2="18" stroke="#FB923C" stroke-width="4.5" stroke-linecap="round" />
+            <g transform="translate(382, 416) rotate(24)">
+              <g class="xxl-peek-mark">
+                <line x1="0" y1="-14" x2="14" y2="-24" stroke="#FB923C" stroke-width="5" stroke-linecap="round" />
+                <line x1="4" y1="0" x2="21" y2="-2" stroke="#FDBA74" stroke-width="5" stroke-linecap="round" />
+                <line x1="2" y1="14" x2="17" y2="18" stroke="#FB923C" stroke-width="4.5" stroke-linecap="round" />
+              </g>
             </g>
           `);
         } else {
@@ -455,14 +397,25 @@ export function buildFxLayerMarkup(ctx: PropsRenderContext): string {
           const gx = isLeft ? 452 : 60;
           const scaleX = isLeft ? 1 : -1;
           parts.push(`
-            <g class="xxl-peek-mark" transform="translate(${gx}, 136) scale(${scaleX}, 1)">
-              <line x1="0" y1="-16" x2="14" y2="-28" stroke="#FB923C" stroke-width="5" stroke-linecap="round" />
-              <line x1="4" y1="0" x2="22" y2="-4" stroke="#FDBA74" stroke-width="5" stroke-linecap="round" />
-              <line x1="2" y1="16" x2="18" y2="20" stroke="#FB923C" stroke-width="4.5" stroke-linecap="round" />
+            <g transform="translate(${gx}, 136) scale(${scaleX}, 1)">
+              <g class="xxl-peek-mark">
+                <line x1="0" y1="-16" x2="14" y2="-28" stroke="#FB923C" stroke-width="5" stroke-linecap="round" />
+                <line x1="4" y1="0" x2="22" y2="-4" stroke="#FDBA74" stroke-width="5" stroke-linecap="round" />
+                <line x1="2" y1="16" x2="18" y2="20" stroke="#FB923C" stroke-width="4.5" stroke-linecap="round" />
+              </g>
             </g>
           `);
         }
       }
+      break;
+
+    case 'dragging':
+      // Layer 2 仅保留远离双脚的淡小地面投影，强化离地悬空感（汗滴与惊慌短线均在 Layer 1 随头部一起摆动）
+      parts.push(`
+        <g>
+          <ellipse cx="256" cy="498" rx="44" ry="6.5" fill="rgba(15, 23, 42, 0.15)" />
+        </g>
+      `);
       break;
 
     default:
